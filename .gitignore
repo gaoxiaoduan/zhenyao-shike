@@ -8,7 +8,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
-.wrangler
+.cloudflare
 dist
 dist-ssr
 playwright-report

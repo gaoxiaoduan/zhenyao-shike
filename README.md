@@ -62,10 +62,10 @@ pnpm exec playwright install  # 首次运行端到端测试前安装浏览器
 pnpm test:e2e                 # Chromium、Firefox、WebKit 端到端测试
 ```
 
-部署使用 Cloudflare Workers Static Assets。自行部署时，先修改 [wrangler.jsonc](wrangler.jsonc) 中的 Worker 名称与域名，并完成 Wrangler 登录：
+部署使用 Cloudflare Workers Static Assets。自行部署时，先修改 [cloudflare.config.ts](cloudflare.config.ts) 中的 Worker 名称与域名，并完成 Cloudflare CLI 登录：
 
 ```bash
-pnpm exec wrangler login
+pnpm exec cf auth login
 pnpm run deploy:dry-run
 pnpm run deploy
 ```

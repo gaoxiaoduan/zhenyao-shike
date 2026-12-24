@@ -11,7 +11,7 @@ export default defineConfig(async () => {
   const plugins = [vue(), tailwindcss()]
   if (!isVitest) {
     const { cloudflare } = await import('@cloudflare/vite-plugin')
-    plugins.push(cloudflare({ inspectorPort: false }))
+    plugins.push(...cloudflare({ inspectorPort: false }))
   }
 
   return {

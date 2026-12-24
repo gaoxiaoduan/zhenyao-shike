@@ -19,7 +19,7 @@
 ## Consequences
 
 - 前端静态资源和统计端点可以通过一次部署发布并保持同源。
-- 项目需要 Wrangler 配置、明确的 compatibility date 和环境变量/binding 类型。
+- 项目需要 Cloudflare 配置、明确的 compatibility date 和环境变量/binding 类型。
 - `/api/telemetry` 必须实施方法、来源、内容类型、载荷大小、字段和速率限制。
 - 预览环境不能依赖 Pages 专属功能，CI/CD 应围绕 Workers 构建与部署。
 - 未来若加入云存档等业务后端，需要重新评估安全、身份与数据架构，不能直接扩张统计端点。
