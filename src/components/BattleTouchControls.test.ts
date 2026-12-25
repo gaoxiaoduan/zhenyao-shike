@@ -99,4 +99,15 @@ describe('BattleTouchControls input adapter', () => {
     expect(wrapper.get('.battle-touch-controls__spell').attributes('aria-label')).toBe('玄光护身诀，可施放')
     expect(wrapper.get('.battle-touch-controls__spell').attributes('disabled')).toBeUndefined()
   })
+
+  it('surfaces a brief blocked state when a cooldown cast is rejected', () => {
+    const wrapper = mount(BattleTouchControls, {
+      props: { snapshot: { spellCooldownMs: 2_100, spellBlockVisualRemainingMs: 180 } as never },
+    })
+    const spell = wrapper.get('.battle-touch-controls__spell')
+
+    expect(spell.classes()).toContain('battle-touch-controls__spell--blocked')
+    expect(spell.attributes('aria-label')).toBe('玄光护身诀，施法被冷却格挡')
+    expect(spell.get('.battle-touch-controls__spell-label').text()).toBe('格挡')
+  })
 })

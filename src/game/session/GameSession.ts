@@ -27,6 +27,7 @@ export interface BattleHudSnapshot {
   readonly stageLabel: string
   readonly spellCooldownMs: number
   readonly spellShieldRemainingMs?: number
+  readonly spellBlockVisualRemainingMs?: number
   readonly hitProtectionRemainingMs?: number
   readonly pickupRadiusBoostRemainingMs?: number
   readonly killStreak?: number

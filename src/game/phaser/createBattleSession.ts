@@ -2263,6 +2263,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         stageLabel: getDemonWaveStage(this.progress.elapsedMs).label,
         spellCooldownMs: this.spellCooldownMs,
         spellShieldRemainingMs: this.shieldRemainingMs,
+        spellBlockVisualRemainingMs: this.spellBlockVisualRemainingMs,
         hitProtectionRemainingMs: this.hitProtectionRemainingMs,
         pickupRadiusBoostRemainingMs: this.pickupRadiusBoostRemainingMs,
         killStreak: this.killStreak,
