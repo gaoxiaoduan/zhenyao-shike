@@ -149,6 +149,41 @@ describe('Phaser battle runtime adapter', () => {
     })
   })
 
+  it('uses a stronger camera shake for real boss damage and skips it for reduced motion', () => {
+    const scene = new QingShiRidgeScene(
+      () => undefined,
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7301,
+      1,
+    )
+    const shake = vi.fn()
+    Object.assign(scene, {
+      cameras: { main: { shake } },
+    })
+    const state = scene as unknown as {
+      player: { health: number; maxHealth: number }
+      hitProtectionRemainingMs: number
+      shieldRemainingMs: number
+      reducedMotion: boolean
+      receivePlayerDamage(nextHealth: number, source: 'mist-projectile' | 'wolf-king-charge', bypassHitProtection?: boolean): void
+    }
+    state.player.health = 100
+    state.player.maxHealth = 100
+    state.hitProtectionRemainingMs = 0
+    state.shieldRemainingMs = 0
+
+    state.receivePlayerDamage(90, 'mist-projectile')
+    state.receivePlayerDamage(58, 'wolf-king-charge', true)
+
+    expect(shake).toHaveBeenNthCalledWith(1, 90, 0.0028, true)
+    expect(shake).toHaveBeenNthCalledWith(2, 140, 0.0058, true)
+
+    state.reducedMotion = true
+    state.receivePlayerDamage(45, 'wolf-king-charge', true)
+    expect(shake).toHaveBeenCalledTimes(2)
+  })
+
   it('keeps the same camera coverage when mobile render quality changes', () => {
     const phone = { width: 843, height: 389, desktop: false, devicePixelRatio: 3 }
     const autoViewport = computeBattleViewport({ ...phone, quality: 'auto' })

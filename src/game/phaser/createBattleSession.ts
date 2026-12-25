@@ -138,6 +138,10 @@ const SPELL_COOLDOWN_MS = 10_000
 const SPELL_SHIELD_DURATION_MS = 1_500
 const RESULT_FREEZE_MS = 600
 const PLAYER_HIT_FLASH_MS = 80
+const PLAYER_DAMAGE_SHAKE_DURATION_MS = 90
+const PLAYER_DAMAGE_SHAKE_INTENSITY = 0.0028
+const PLAYER_BOSS_DAMAGE_SHAKE_DURATION_MS = 140
+const PLAYER_BOSS_DAMAGE_SHAKE_INTENSITY = 0.0058
 const ENEMY_CONTACT_PADDING = 22
 const ENEMY_WORLD_INSET = 24
 const BOSS_IMPACT_DURATION_MS = 120
@@ -1624,6 +1628,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.playerHitFlashMs = PLAYER_HIT_FLASH_MS
     this.playerHitSparkMs = PLAYER_HIT_FEEDBACK_MS
     this.hitProtectionRemainingMs = result.nextState.hitProtectionRemainingMs
+    this.triggerPlayerDamageFeedback(damageKind)
     this.emitAudio('player-hurt')
     if (previousHealth > this.player.maxHealth * 0.3 && this.player.health <= this.player.maxHealth * 0.3) {
       this.emitAudio('player-critical')
@@ -1841,6 +1846,19 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       return
     }
     this.cameras.main.shake(BOSS_IMPACT_DURATION_MS, BOSS_CAMERA_SHAKE_INTENSITY, true)
+  }
+
+  private triggerPlayerDamageFeedback(damageKind: PlayerDamageKind) {
+    if (this.reducedMotion || !this.cameras?.main) {
+      return
+    }
+
+    const isBossHeavy = damageKind === 'boss-heavy'
+    this.cameras.main.shake(
+      isBossHeavy ? PLAYER_BOSS_DAMAGE_SHAKE_DURATION_MS : PLAYER_DAMAGE_SHAKE_DURATION_MS,
+      isBossHeavy ? PLAYER_BOSS_DAMAGE_SHAKE_INTENSITY : PLAYER_DAMAGE_SHAKE_INTENSITY,
+      true,
+    )
   }
 
   private castProtectiveSpell() {
