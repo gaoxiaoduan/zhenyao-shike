@@ -408,6 +408,72 @@ describe('Phaser battle runtime adapter', () => {
     expect(state.spiritClusters).toContainEqual(expect.objectContaining({ count: 1, value: 1 }))
   })
 
+  it('compacts expired combat bursts in place so the frame loop avoids an array allocation', () => {
+    const scene = new QingShiRidgeScene(
+      () => undefined,
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7301,
+      1,
+    )
+    const activeBurst = {
+      kind: 'hit' as const,
+      x: 100,
+      y: 100,
+      color: 0xffffff,
+      remainingMs: 200,
+      durationMs: 240,
+      radius: 16,
+    }
+    const expiredBurst = { ...activeBurst, remainingMs: 40 }
+    const state = scene as unknown as {
+      combatBursts: typeof activeBurst[]
+      combatBurstPool: typeof activeBurst[]
+      advanceCombatBursts(stepMs: number): void
+    }
+    state.combatBursts = [activeBurst, expiredBurst]
+    state.combatBurstPool = []
+    const burstsBefore = state.combatBursts
+
+    state.advanceCombatBursts(50)
+
+    expect(state.combatBursts).toBe(burstsBefore)
+    expect(state.combatBursts).toEqual([activeBurst])
+    expect(state.combatBurstPool).toEqual([expiredBurst])
+  })
+
+  it('keeps active bursts correct when an expired burst precedes them', () => {
+    const scene = new QingShiRidgeScene(
+      () => undefined,
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7302,
+      1,
+    )
+    const activeBurst = {
+      kind: 'hit' as const,
+      x: 100,
+      y: 100,
+      color: 0xffffff,
+      remainingMs: 200,
+      durationMs: 240,
+      radius: 16,
+    }
+    const expiredBurst = { ...activeBurst, remainingMs: 40 }
+    const state = scene as unknown as {
+      combatBursts: typeof activeBurst[]
+      combatBurstPool: typeof activeBurst[]
+      advanceCombatBursts(stepMs: number): void
+    }
+    state.combatBursts = [expiredBurst, activeBurst]
+    state.combatBurstPool = []
+
+    state.advanceCombatBursts(50)
+
+    expect(state.combatBursts).toEqual([expect.objectContaining({ remainingMs: 150 })])
+    expect(state.combatBurstPool).toEqual([expect.objectContaining({ remainingMs: -10 })])
+  })
+
   it('uses one fixed presentation seed for accelerated acceptance runs', () => {
     const viewport = computeBattleViewport({ width: 1280, height: 720, desktop: true })
     const first = new QingShiRidgeScene(

@@ -1945,16 +1945,19 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private advanceCombatBursts(stepMs: number) {
-    const alive: CombatBurst[] = []
-    for (const burst of this.combatBursts) {
+    const burstCount = this.combatBursts.length
+    let activeCount = 0
+    for (let readIndex = 0; readIndex < burstCount; readIndex += 1) {
+      const burst = this.combatBursts[readIndex]
       burst.remainingMs -= stepMs
       if (burst.remainingMs > 0) {
-        alive.push(burst)
+        this.combatBursts[activeCount] = burst
+        activeCount += 1
       } else {
         this.combatBurstPool.push(burst)
       }
     }
-    this.combatBursts = alive
+    this.combatBursts.length = activeCount
   }
 
   private completeOnboardingStep(step: OnboardingStep) {

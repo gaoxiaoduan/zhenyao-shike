@@ -86,4 +86,41 @@ describe('audio director', () => {
 
     expect(vibrated).toEqual(['spell-cast'])
   })
+
+  it('fails softly when the browser refuses to unlock audio', async () => {
+    const output: AudioOutput = {
+      unlock: async () => {
+        throw new Error('autoplay blocked')
+      },
+      setMusic: () => undefined,
+      setPauseMode: () => undefined,
+      playEffect: () => undefined,
+      vibrate: () => undefined,
+      dispose: () => undefined,
+    }
+    const director = createAudioDirector(output, DEFAULT_GAME_SETTINGS)
+
+    await expect(director.unlock()).resolves.toBeUndefined()
+    expect(() => director.handle({ type: 'effect', cue: 'spell-cast' }, 1_000)).not.toThrow()
+  })
+
+  it('contains output errors so presentation failures never interrupt a run', async () => {
+    const output: AudioOutput = {
+      unlock: async () => undefined,
+      setMusic: () => { throw new Error('music bus failed') },
+      setPauseMode: () => { throw new Error('pause bus failed') },
+      playEffect: () => { throw new Error('effect bus failed') },
+      vibrate: () => { throw new Error('haptics failed') },
+      dispose: () => { throw new Error('dispose failed') },
+    }
+    const director = createAudioDirector(output, DEFAULT_GAME_SETTINGS)
+
+    await expect(director.unlock()).resolves.toBeUndefined()
+    expect(() => {
+      director.handle({ type: 'pause', mode: 'choice' })
+      director.handle({ type: 'effect', cue: 'spell-cast' }, 1_000)
+      director.updateSettings(DEFAULT_GAME_SETTINGS)
+      director.dispose()
+    }).not.toThrow()
+  })
 })

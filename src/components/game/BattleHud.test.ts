@@ -1,0 +1,55 @@
+// @vitest-environment happy-dom
+
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_GAME_SETTINGS } from '../../game/settings/gameSettings'
+import type { BattleHudSnapshot } from '../../game/session/GameSession'
+import BattleHud from './BattleHud.vue'
+
+function createSnapshot(health: number): BattleHudSnapshot {
+  return {
+    health,
+    maxHealth: 100,
+    level: 4,
+    experience: 20,
+    experienceToNextLevel: 100,
+    elapsedMs: 42_000,
+    enemyCount: 6,
+    eliteCount: 0,
+    weakestEliteHealthPercent: null,
+    stageLabel: '青石岭',
+    spellCooldownMs: 0,
+    artifacts: [],
+    radar: [],
+  }
+}
+
+describe('BattleHud critical health feedback', () => {
+  it('surfaces a persistent critical state at or below thirty percent health', () => {
+    const wrapper = mount(BattleHud, {
+      props: {
+        snapshot: createSnapshot(30),
+        keyBindings: DEFAULT_GAME_SETTINGS.keyBindings,
+      },
+    })
+
+    const vitals = wrapper.get('.battle-hud__vitals')
+    expect(vitals.classes()).toContain('battle-hud__vitals--critical')
+    expect(vitals.attributes('aria-label')).toBe('主角状态，生命危急')
+    expect(wrapper.get('.battle-hud__critical-label').text()).toBe('危急')
+  })
+
+  it('keeps the normal vitals treatment above the critical threshold', () => {
+    const wrapper = mount(BattleHud, {
+      props: {
+        snapshot: createSnapshot(31),
+        keyBindings: DEFAULT_GAME_SETTINGS.keyBindings,
+      },
+    })
+
+    const vitals = wrapper.get('.battle-hud__vitals')
+    expect(vitals.classes()).not.toContain('battle-hud__vitals--critical')
+    expect(wrapper.find('.battle-hud__critical-label').exists()).toBe(false)
+    expect(vitals.attributes('aria-label')).toBe('主角状态')
+  })
+})

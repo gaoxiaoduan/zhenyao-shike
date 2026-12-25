@@ -17,6 +17,11 @@ const spellCooldownRatio = computed(() => {
   const remaining = props.snapshot?.spellCooldownMs ?? 0
   return Math.max(0, Math.min(1, remaining / 10_000))
 })
+const healthRatio = computed(() => {
+  const maxHealth = Math.max(1, props.snapshot?.maxHealth ?? 100)
+  return Math.max(0, Math.min(1, (props.snapshot?.health ?? maxHealth) / maxHealth))
+})
+const healthIsCritical = computed(() => healthRatio.value <= 0.3)
 const shieldRatio = computed(() => Math.max(0, Math.min(1, (props.snapshot?.spellShieldRemainingMs ?? 0) / 1_500)))
 const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.battlefieldEvent?.progress ?? 0)))
 </script>
@@ -24,10 +29,17 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 <template>
   <div class="battle-hud pointer-events-none absolute inset-0 z-20" :class="{ 'battle-hud--compact': props.compact }" aria-label="战斗信息">
     <div class="battle-hud__status">
-      <section class="battle-hud__vitals" aria-label="主角状态">
+      <section
+        class="battle-hud__vitals"
+        :class="{ 'battle-hud__vitals--critical': healthIsCritical }"
+        :aria-label="healthIsCritical ? '主角状态，生命危急' : '主角状态'"
+      >
         <div class="battle-hud__vitals-heading">
           <strong>陈砺安 · Lv.{{ snapshot?.level ?? 1 }}</strong>
-          <span aria-label="当前生命">{{ snapshot?.health ?? 100 }} <em>/</em> {{ snapshot?.maxHealth ?? 100 }}</span>
+          <span aria-label="当前生命">
+            <b v-if="healthIsCritical" class="battle-hud__critical-label">危急</b>
+            {{ snapshot?.health ?? 100 }} <em>/</em> {{ snapshot?.maxHealth ?? 100 }}
+          </span>
         </div>
         <div
           class="battle-hud__bar battle-hud__bar--health"
@@ -164,6 +176,29 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
   color: #f5f5f4;
   box-shadow: var(--ui-shadow), inset 0 1px rgb(255 255 255 / 0.06);
   backdrop-filter: blur(10px);
+}
+
+.battle-hud__vitals--critical {
+  border-color: rgb(248 113 113 / 0.62);
+  border-top-color: rgb(254 202 202 / 0.84);
+  background: linear-gradient(135deg, rgb(67 26 24 / 0.92), rgb(25 14 13 / 0.9));
+  box-shadow: var(--ui-shadow), 0 0 1.6rem rgb(239 68 68 / 0.16), inset 0 1px rgb(255 255 255 / 0.08);
+}
+
+.battle-hud__vitals--critical .battle-hud__bar--health {
+  box-shadow: 0 0 0.6rem rgb(248 113 113 / 0.34);
+}
+
+.battle-hud__vitals--critical .battle-hud__bar--health i {
+  background: linear-gradient(90deg, #ef4444, #fb7185);
+}
+
+.battle-hud__critical-label {
+  margin-right: 0.35rem;
+  color: #fecaca;
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-shadow: 0 0 0.7rem rgb(248 113 113 / 0.6);
 }
 
 .battle-hud__vitals-heading { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.4rem; font-size: 0.68rem; }

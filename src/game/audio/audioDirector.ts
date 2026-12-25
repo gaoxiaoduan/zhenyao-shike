@@ -144,6 +144,15 @@ export function createAudioDirector(output: AudioOutput, initialSettings: GameSe
   let pauseMode: AudioPauseMode = 'active'
   const lastPlayedAt = new Map<SoundCue, number>()
 
+  function safelyRun(action: () => void) {
+    try {
+      action()
+    } catch {
+      // Audio is an optional presentation layer. A browser or device failure
+      // must never interrupt the simulation or UI state transition.
+    }
+  }
+
   function musicVolume() {
     if (settings.muted) {
       return 0
@@ -153,17 +162,21 @@ export function createAudioDirector(output: AudioOutput, initialSettings: GameSe
 
   function syncMusic() {
     if (unlocked) {
-      output.setMusic(musicStage, musicVolume())
+      safelyRun(() => output.setMusic(musicStage, musicVolume()))
     }
   }
 
   return {
     async unlock() {
       if (!unlocked) {
-        await output.unlock()
+        try {
+          await output.unlock()
+        } catch {
+          return
+        }
         unlocked = true
       }
-      output.setPauseMode(pauseMode)
+      safelyRun(() => output.setPauseMode(pauseMode))
       syncMusic()
     },
     handle(intent, now = performance.now()) {
@@ -175,7 +188,7 @@ export function createAudioDirector(output: AudioOutput, initialSettings: GameSe
       if (intent.type === 'pause') {
         pauseMode = intent.mode
         if (unlocked) {
-          output.setPauseMode(pauseMode)
+          safelyRun(() => output.setPauseMode(pauseMode))
           syncMusic()
         }
         return
@@ -191,9 +204,9 @@ export function createAudioDirector(output: AudioOutput, initialSettings: GameSe
       }
 
       lastPlayedAt.set(intent.cue, now)
-      output.playEffect(intent.cue, settings.sfxVolume)
+      safelyRun(() => output.playEffect(intent.cue, settings.sfxVolume))
       if (settings.vibrationEnabled && HAPTIC_CUES.has(intent.cue)) {
-        output.vibrate(intent.cue)
+        safelyRun(() => output.vibrate(intent.cue))
       }
     },
     updateSettings(nextSettings) {
@@ -201,7 +214,7 @@ export function createAudioDirector(output: AudioOutput, initialSettings: GameSe
       syncMusic()
     },
     dispose() {
-      output.dispose()
+      safelyRun(() => output.dispose())
       lastPlayedAt.clear()
       unlocked = false
     },
