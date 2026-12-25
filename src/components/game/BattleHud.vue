@@ -26,6 +26,19 @@ const healthRatio = computed(() => {
 const healthIsCritical = computed(() => healthRatio.value <= 0.3)
 const shieldRatio = computed(() => Math.max(0, Math.min(1, (props.snapshot?.spellShieldRemainingMs ?? 0) / 1_500)))
 const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.battlefieldEvent?.progress ?? 0)))
+const compactPhaseLabel = computed(() => {
+  const boss = props.snapshot?.boss
+  if (boss && boss.phase !== 'defeated') {
+    return boss.phase === 'enraged' ? '狂月决战' : boss.phase === 'arrival' ? '妖王降临' : '妖王决战'
+  }
+  return props.snapshot?.stageLabel ?? '整备中'
+})
+const compactThreatLabel = computed(() => {
+  const snapshot = props.snapshot
+  const enemyCount = snapshot?.enemyCount ?? 0
+  const eliteSuffix = snapshot?.eliteCount ? ' · 精英 ' + snapshot.eliteCount : ''
+  return formatElapsedTime(snapshot?.elapsedMs ?? 0) + ' · 妖物 ' + enemyCount + eliteSuffix
+})
 </script>
 
 <template>
@@ -140,6 +153,11 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
         <small :class="{ 'battle-hud__spell-status--ready': spellReady }">{{ snapshot?.spellShieldRemainingMs ? '护盾 ' + (Math.ceil(snapshot.spellShieldRemainingMs / 100) / 10) + 's' : spellStatusText }}</small>
       </span>
       <kbd aria-label="术法快捷键">{{ spellKey }}</kbd>
+    </aside>
+
+    <aside v-if="props.compact" class="battle-hud__compact-meta" aria-label="战斗进度">
+      <strong>{{ compactPhaseLabel }}</strong>
+      <span>{{ compactThreatLabel }}</span>
     </aside>
 
     <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan', 'battle-hud__event--travel': snapshot.battlefieldEvent.phase === 'travel' }" aria-label="战场事件" aria-live="polite">
@@ -399,9 +417,29 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 .battle-hud__compact-spell-copy small { color: rgb(224 242 254 / 0.7); font-size: 0.55rem; }
 .battle-hud__compact-spell kbd { margin-left: auto; border: 1px solid rgb(125 211 252 / 0.35); border-bottom-width: 2px; border-radius: 0.25rem; background: rgb(14 116 144 / 0.18); padding: 0.14rem 0.25rem; color: #bae6fd; font-size: 0.5rem; }
 
+.battle-hud__compact-meta {
+  position: absolute;
+  top: max(5.15rem, calc(env(safe-area-inset-top) + 4.55rem));
+  left: max(0.6rem, env(safe-area-inset-left));
+  display: grid;
+  gap: 0.15rem;
+  width: min(15rem, calc(100% - 9rem));
+  border-left: 2px solid rgb(167 243 208 / 0.44);
+  border-radius: 0.25rem;
+  background: linear-gradient(90deg, rgb(8 23 16 / 0.84), rgb(8 16 13 / 0.5));
+  padding: 0.34rem 0.55rem;
+  color: #d1fae5;
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.04);
+  backdrop-filter: blur(8px);
+}
+
+.battle-hud__compact-meta strong { color: #fde68a; font-size: 0.62rem; letter-spacing: 0.08em; }
+.battle-hud__compact-meta span { color: rgb(209 250 229 / 0.72); font-family: ui-monospace, monospace; font-size: 0.55rem; }
+
 @media (max-width: 28rem) {
   .battle-hud__compact-spell { width: auto; min-width: 0; }
   .battle-hud__compact-spell-copy { display: none; }
+  .battle-hud__compact-meta { width: min(13rem, calc(100% - 8rem)); }
 }
 
 .battle-hud__artifact strong,

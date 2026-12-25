@@ -73,4 +73,22 @@ describe('BattleHud compact spell feedback', () => {
     await wrapper.setProps({ snapshot: { ...snapshot, spellCooldownMs: 0 } })
     expect(spell.text()).toContain('可施放')
   })
+
+  it('surfaces the current wave and threat pressure in compact layout', async () => {
+    const snapshot = createSnapshot(100)
+    const wrapper = mount(BattleHud, {
+      props: {
+        snapshot: { ...snapshot, elapsedMs: 150_000, stageLabel: '合围 · 职责交错', enemyCount: 18, eliteCount: 2 },
+        keyBindings: DEFAULT_GAME_SETTINGS.keyBindings,
+        compact: true,
+      },
+    })
+
+    const meta = wrapper.get('[aria-label="战斗进度"]')
+    expect(meta.text()).toContain('合围 · 职责交错')
+    expect(meta.text()).toContain('02:30 · 妖物 18 · 精英 2')
+
+    await wrapper.setProps({ snapshot: { ...snapshot, boss: { name: '啸月狼王', phase: 'enraged', health: 50, maxHealth: 100, enragedThreshold: 40, breachRemainingMs: 0 } } })
+    expect(meta.text()).toContain('狂月决战')
+  })
 })
