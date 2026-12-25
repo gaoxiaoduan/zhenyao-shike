@@ -115,3 +115,33 @@ test('captures the fixed-seed presentation checkpoint states', async ({ page }, 
   )
   expect(snapshots['boss']).toContain('啸月狼王')
 })
+
+test('keeps the compact HUD and semantic presentation contract stable at an accelerated checkpoint', async ({ page }) => {
+  test.setTimeout(45_000)
+  await page.setViewportSize({ width: 800, height: 500 })
+  await page.goto('/?e2e-time=30')
+  await page.getByRole('button', { name: '开始小窗历练' }).click()
+  await page.getByRole('dialog', { name: '选择初始法器' }).getByRole('button').first().click()
+
+  const skipOnboarding = page.getByRole('button', { name: '跳过教学' })
+  if (await skipOnboarding.isVisible().catch(() => false)) {
+    await skipOnboarding.click()
+  }
+
+  const battlefield = page.getByTestId('battlefield-canvas')
+  await expect.poll(
+    async () => {
+      await page.keyboard.press('1')
+      await page.keyboard.press('Space')
+      return battlefield.getAttribute('data-presentation-checkpoint')
+    },
+    { timeout: 20_000, intervals: [100] },
+  ).toBe('surge-02-00')
+
+  await expect(page.locator('.battle-hud')).toHaveClass(/battle-hud--compact/)
+  await expect(page.locator('.battle-hud__compact-meta')).toBeVisible()
+  await expect(page.locator('.battle-hud__wing')).toHaveCount(0)
+  await expect(battlefield).toHaveAttribute('data-presentation-player-pose', /^(idle|walk|cast|hit|downed)$/)
+  await expect(battlefield).toHaveAttribute('data-performance-budget-within', 'true')
+  await expect(battlefield).toHaveAttribute('data-performance-bursts', /^\d+$/)
+})
