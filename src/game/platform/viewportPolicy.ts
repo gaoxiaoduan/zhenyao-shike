@@ -5,28 +5,28 @@ export const BATTLE_BASE_ASPECT_RATIO = 16 / 9
 export const BATTLE_MAX_ASPECT_RATIO = 21 / 9
 export const MIN_DESKTOP_WIDTH = 960
 export const MIN_DESKTOP_HEIGHT = 540
+const MOBILE_MAX_RENDER_WIDTH = 1280
+const MOBILE_MAX_RENDER_HEIGHT = 720
 
 export interface BattleViewportInput {
   readonly width: number
   readonly height: number
   readonly desktop: boolean
   readonly compact?: boolean
+  readonly quality?: QualityMode
+  readonly devicePixelRatio?: number
 }
 
 export interface BattleViewport {
   readonly aspectRatio: number
   readonly internalWidth: number
   readonly internalHeight: number
+  readonly renderWidth: number
+  readonly renderHeight: number
   readonly compact?: boolean
   readonly requiresOrientation: boolean
   readonly requiresLargerWindow: boolean
   readonly hasInformationWings: boolean
-}
-
-export interface RenderScaleInput {
-  readonly quality: QualityMode
-  readonly devicePixelRatio: number
-  readonly desktop: boolean
 }
 
 export function computeBattleViewport(input: BattleViewportInput): BattleViewport {
@@ -36,10 +36,24 @@ export function computeBattleViewport(input: BattleViewportInput): BattleViewpor
     Math.max(BATTLE_BASE_ASPECT_RATIO, windowAspect),
   )
 
+  const internalWidth = Math.round(BATTLE_DESIGN_HEIGHT * aspectRatio)
+  const resolution = computeRenderScale(input)
+  const renderSize = input.desktop
+    ? {
+        renderWidth: Math.floor(internalWidth * resolution),
+        renderHeight: Math.floor(BATTLE_DESIGN_HEIGHT * resolution),
+      }
+    : computeMobileRenderSize(
+        windowAspect > aspectRatio ? input.height * aspectRatio : input.width,
+        windowAspect < aspectRatio ? input.width / aspectRatio : input.height,
+        resolution,
+      )
+
   return {
     aspectRatio,
-    internalWidth: Math.round(BATTLE_DESIGN_HEIGHT * aspectRatio),
+    internalWidth,
     internalHeight: BATTLE_DESIGN_HEIGHT,
+    ...renderSize,
     compact: Boolean(input.compact || !input.desktop),
     requiresOrientation: !input.desktop && input.height > input.width,
     requiresLargerWindow:
@@ -50,7 +64,7 @@ export function computeBattleViewport(input: BattleViewportInput): BattleViewpor
   }
 }
 
-export function computeRenderScale(input: RenderScaleInput): number {
+function computeRenderScale(input: BattleViewportInput): number {
   if (input.quality === 'smooth') {
     return 1
   }
@@ -60,5 +74,17 @@ export function computeRenderScale(input: RenderScaleInput): number {
     return cap
   }
 
-  return Math.min(cap, Math.max(1, input.devicePixelRatio))
+  return Math.min(cap, Math.max(1, input.devicePixelRatio ?? 1))
+}
+
+function computeMobileRenderSize(stageWidth: number, stageHeight: number, resolution: number) {
+  const scale = Math.min(
+    resolution,
+    MOBILE_MAX_RENDER_WIDTH / stageWidth,
+    MOBILE_MAX_RENDER_HEIGHT / stageHeight,
+  )
+  return {
+    renderWidth: Math.max(1, Math.round(stageWidth * scale)),
+    renderHeight: Math.max(1, Math.round(stageHeight * scale)),
+  }
 }

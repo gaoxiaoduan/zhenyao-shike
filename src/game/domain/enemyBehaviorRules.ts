@@ -2,6 +2,20 @@ import type { EnemyRole } from './combatRules'
 
 export type EnemyAction = 'approach' | 'windup' | 'charge' | 'recover'
 
+const CHARGE_RULES = {
+  'armored-charger': { triggerDistance: 170, windupMs: 650, travelMs: 550, recoveryMs: 700, speedMultiplier: 3.4 },
+  'elite-pouncer': { triggerDistance: 280, windupMs: 800, travelMs: 520, recoveryMs: 900, speedMultiplier: 4.8 },
+}
+
+function chargeRules(role: EnemyRole) {
+  return role === 'armored-charger' || role === 'elite-pouncer' ? CHARGE_RULES[role] : undefined
+}
+
+export function enemyChargeReach(role: EnemyRole, speed: number): number {
+  const charge = chargeRules(role)
+  return charge ? speed * charge.speedMultiplier * charge.travelMs / 1_000 : 0
+}
+
 export interface EnemyBehaviorState {
   readonly action: EnemyAction
   readonly actionRemainingMs: number
@@ -42,59 +56,45 @@ export function advanceEnemyBehavior(
   const deltaMs = Math.max(0, input.deltaMs)
   let nextState: EnemyBehaviorState = {
     ...state,
+    actionRemainingMs: Math.max(0, state.actionRemainingMs - deltaMs),
     rangedCooldownMs: Math.max(0, state.rangedCooldownMs - deltaMs),
   }
-  let shouldFireProjectile = false
 
-  if (role === 'ranged-kiter' && nextState.rangedCooldownMs === 0 && input.distanceToPlayer <= 360) {
-    shouldFireProjectile = true
-    nextState = { ...nextState, rangedCooldownMs: 1_800 }
-  }
-
-  const isCharger = role === 'armored-charger' || role === 'elite-pouncer'
-  if (isCharger) {
-    const triggerDistance = role === 'elite-pouncer' ? 280 : 170
-    const windupMs = role === 'elite-pouncer' ? 800 : 650
-    const chargeMs = role === 'elite-pouncer' ? 520 : 550
-    const recoveryMs = role === 'elite-pouncer' ? 900 : 700
-
-    if (state.action === 'approach' && input.distanceToPlayer <= triggerDistance) {
-      nextState = {
-        ...nextState,
-        action: 'windup',
-        actionRemainingMs: windupMs,
-        chargeConnected: false,
-        recoveryIsVulnerable: false,
-      }
-    } else if (state.action !== 'approach') {
-      const remaining = state.actionRemainingMs - deltaMs
-      if (remaining > 0) {
-        nextState = { ...nextState, actionRemainingMs: remaining }
-      } else if (state.action === 'windup') {
-        nextState = { ...nextState, action: 'charge', actionRemainingMs: chargeMs }
-      } else if (state.action === 'charge') {
-        const chargeConnected = input.chargeConnected ?? state.chargeConnected
-        nextState = {
-          ...nextState,
-          action: 'recover',
-          actionRemainingMs: recoveryMs,
-          chargeConnected,
-          recoveryIsVulnerable: role === 'elite-pouncer' && !chargeConnected,
-        }
-      } else {
-        nextState = {
-          ...nextState,
-          action: 'approach',
-          actionRemainingMs: 0,
-          chargeConnected: false,
-          recoveryIsVulnerable: false,
-        }
-      }
+  const charge = chargeRules(role)
+  if (state.action === 'recover' && nextState.actionRemainingMs === 0) {
+    // 玄光击退后的恢复时间适用于所有妖物。
+    nextState = { ...nextState, action: 'approach', chargeConnected: false, recoveryIsVulnerable: false }
+  } else if (charge && state.action === 'approach' && input.distanceToPlayer <= charge.triggerDistance) {
+    nextState = {
+      ...nextState,
+      action: 'windup',
+      actionRemainingMs: charge.windupMs,
+      chargeConnected: false,
+      recoveryIsVulnerable: false,
+    }
+  } else if (charge && state.action === 'windup' && nextState.actionRemainingMs === 0) {
+    nextState = { ...nextState, action: 'charge', actionRemainingMs: charge.travelMs }
+  } else if (charge && state.action === 'charge' && nextState.actionRemainingMs === 0) {
+    const chargeConnected = input.chargeConnected ?? state.chargeConnected
+    nextState = {
+      ...nextState,
+      action: 'recover',
+      actionRemainingMs: charge.recoveryMs,
+      chargeConnected,
+      recoveryIsVulnerable: role === 'elite-pouncer' && !chargeConnected,
     }
   }
 
-  const speedMultiplier = nextState.action === 'charge'
-    ? role === 'elite-pouncer' ? 4.8 : 3.4
+  const shouldFireProjectile = role === 'ranged-kiter'
+    && nextState.action === 'approach'
+    && nextState.rangedCooldownMs === 0
+    && input.distanceToPlayer <= 360
+  if (shouldFireProjectile) {
+    nextState = { ...nextState, rangedCooldownMs: 1_800 }
+  }
+
+  const speedMultiplier = nextState.action === 'charge' && charge
+    ? charge.speedMultiplier
     : nextState.action === 'recover'
       ? 0.25
       : nextState.action === 'windup'

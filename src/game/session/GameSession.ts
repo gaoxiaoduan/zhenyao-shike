@@ -2,12 +2,14 @@ import type { AscensionRecipe, UpgradeDraftChoice } from '../domain/artifactInve
 import type { ZhouTianOption } from '../domain/deductionAndZhouTian'
 import type { InputIntent } from '../domain/inputIntent'
 import type { BaseArtifact, BaseArtifactId } from '../domain/initialArtifactSelection'
+import type { WorldPoint } from '../domain/battlefieldSpatialRules'
 import type { OnboardingStep } from '../domain/onboardingProgress'
 import type { AudioIntent } from '../audio/audioDirector'
 import type { DamageSource, RunResult, RunSummary } from '../domain/runSummary'
 import type { RunArtifactSummary } from '../domain/runSummary'
 import type { BrowserFacts, BrowserFactsAdapter } from '../platform/browserFacts'
 import type { BattleViewport } from '../platform/viewportPolicy'
+import type { BattlePerformanceCounts } from '../platform/performanceBudget'
 
 export type PlatformPauseReason = 'orientation' | 'viewport' | 'visibility' | 'input' | 'window-blur'
 export type { OnboardingStep } from '../domain/onboardingProgress'
@@ -30,6 +32,13 @@ export interface BattleHudSnapshot {
   readonly boss?: BossHudSnapshot
   readonly battlefieldEvent?: BattlefieldEventSnapshot
   readonly artifacts: readonly RunArtifactSummary[]
+  readonly radar: readonly BattleRadarMarker[]
+}
+
+export interface BattleRadarMarker extends WorldPoint {
+  readonly id: string
+  readonly kind: 'enemy' | 'spirit' | 'village' | 'spring' | 'elite' | 'boss' | 'lair' | 'fountain' | 'player'
+  readonly strength?: number
 }
 
 export interface BossHudSnapshot {
@@ -56,15 +65,14 @@ export interface BattlefieldEventSnapshot {
 
 export interface BattleInstrumentationSnapshot {
   readonly distanceTravelled: number
-  readonly radarRendered: boolean
-  readonly radarEnemyRegions: number
-  readonly radarSpiritRegions: number
-  readonly radarLandmarks: number
   readonly presentationCheckpoint: string | null
   readonly presentationPlayerPose: string
   readonly presentationArtifactShapes: readonly string[]
   readonly presentationBossHalo: string | null
   readonly presentationBossTelegraph: string | null
+  readonly performanceCounts: BattlePerformanceCounts
+  readonly performanceBudgetWithin: boolean
+  readonly performanceBudgetExceeded: readonly (keyof BattlePerformanceCounts)[]
 }
 
 export type GameSessionDecision =
@@ -159,12 +167,8 @@ export interface CreateGameSessionOptions {
   readonly parent: HTMLElement
   readonly onSnapshot: (snapshot: GameSessionSnapshot) => void
   readonly onEffect: (effect: GameSessionEffect) => void
-  readonly viewport: BattleViewport
-  readonly renderScale: number
   readonly reducedMotion: boolean
-  readonly compactMode?: boolean
-  readonly browserFacts?: BrowserFactsAdapter
-  readonly compactRadar?: boolean
+  readonly browserFacts: BrowserFactsAdapter
   readonly runSeed?: number
   /** Test-harness clock compression. Product callers should leave this unset. */
   readonly elapsedTimeScale?: number

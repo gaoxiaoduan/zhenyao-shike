@@ -1,4 +1,7 @@
 export const PLAYER_HIT_PROTECTION_MS = 300
+export const PROTECTIVE_SPELL_KNOCKBACK_RADIUS = 170
+// Fractional frame steps can leave a timer a few picoseconds above zero.
+const TIMER_EPSILON_MS = 1e-6
 
 export type PlayerDamageKind = 'ordinary' | 'boss-heavy'
 
@@ -26,10 +29,12 @@ export function advancePlayerDamageState(
   deltaMs: number,
 ): PlayerDamageState {
   const delta = Math.max(0, deltaMs)
+  const protection = state.hitProtectionRemainingMs - delta
+  const shield = state.shieldRemainingMs - delta
   return {
     ...state,
-    hitProtectionRemainingMs: Math.max(0, state.hitProtectionRemainingMs - delta),
-    shieldRemainingMs: Math.max(0, state.shieldRemainingMs - delta),
+    hitProtectionRemainingMs: protection > TIMER_EPSILON_MS ? protection : 0,
+    shieldRemainingMs: shield > TIMER_EPSILON_MS ? shield : 0,
   }
 }
 

@@ -1,9 +1,10 @@
-import type {
-  DamageSource,
-  RunArtifactSummary,
-  RunEventId,
-  RunResult,
-  RunSummary,
+import {
+  isDamageSource,
+  type DamageSource,
+  type RunArtifactSummary,
+  type RunEventId,
+  type RunResult,
+  type RunSummary,
 } from './runSummary'
 
 export const RUN_HISTORY_STORAGE_KEY = 'zhenyao-shike.run-history.v4'
@@ -344,13 +345,6 @@ function isRunEventId(value: unknown): value is RunEventId {
   return value === 'demon-lair' || value === 'lingquan'
 }
 
-function isDamageSource(value: unknown): value is DamageSource {
-  return value === 'ordinary-enemy'
-    || value === 'elite-enemy'
-    || value === 'wolf-king-contact'
-    || value === 'moon-howl'
-    || value === 'unknown'
-}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)

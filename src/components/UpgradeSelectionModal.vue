@@ -61,7 +61,7 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
       <h2 class="mt-2 text-center font-serif text-3xl font-bold text-amber-50 sm:text-4xl">
         {{ isZhouTian ? '周天运转 强化自身' : '择一参悟' }}
       </h2>
-      <p class="mx-auto mt-3 max-w-xl text-center text-sm leading-6 text-stone-300">
+      <p class="upgrade-selection__lead mx-auto mt-3 max-w-xl text-center text-sm leading-6 text-stone-300">
         {{
           isZhouTian
             ? '法器已达最高境界，借周天运转淬炼自身（御器、行气、炼体各可强化 3 次）。'
@@ -83,33 +83,37 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
               <span v-else class="grid size-11 shrink-0 place-items-center rounded border border-cyan-300/30 bg-cyan-950/45 text-xl text-cyan-100">
                 {{ isFlexibleChoice(choice) ? '灵' : '周' }}
               </span>
-              <span class="min-w-0 flex-1 text-lg font-bold text-amber-100 group-hover:text-amber-200">{{ choice.name }}</span>
-              <span
-                v-if="isUpgradeChoice(choice)"
-                class="rounded border px-2 py-0.5 text-xs font-medium tracking-wider"
-                :class="
-                  choice.type === 'acquire'
-                    ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
-                    : 'border-amber-400/40 bg-amber-950/60 text-amber-200'
-                "
-              >
-                {{ choice.type === 'acquire' ? '新获得' : `Lv.${choice.currentLevel} ➔ Lv.${choice.targetLevel}` }}
-              </span>
-              <span
-                v-else-if="isFlexibleChoice(choice)"
-                class="rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-xs font-medium tracking-wider text-emerald-200"
-              >
-                机缘 {{ choice.currentRank }} ➔ {{ choice.targetRank }}
-              </span>
-              <span
-                v-else
-                class="rounded border border-cyan-400/40 bg-cyan-950/60 px-2 py-0.5 text-xs font-medium tracking-wider text-cyan-200"
-              >
-                {{ choice.count }}/{{ choice.maxCount }}
-              </span>
-              <kbd class="rounded border border-amber-100/35 bg-stone-950/55 px-2 py-1 text-xs text-amber-100">
-                按 {{ choices.indexOf(choice) + 1 }}
-              </kbd>
+              <div class="min-w-0 flex-1">
+                <span class="min-w-0 block text-lg font-bold text-amber-100 group-hover:text-amber-200">{{ choice.name }}</span>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span
+                    v-if="isUpgradeChoice(choice)"
+                    class="whitespace-nowrap rounded border px-2 py-0.5 text-xs font-medium tracking-wider"
+                    :class="
+                      choice.type === 'acquire'
+                        ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                        : 'border-amber-400/40 bg-amber-950/60 text-amber-200'
+                    "
+                  >
+                    {{ choice.type === 'acquire' ? '新获得' : `Lv.${choice.currentLevel} ➔ Lv.${choice.targetLevel}` }}
+                  </span>
+                  <span
+                    v-else-if="isFlexibleChoice(choice)"
+                    class="whitespace-nowrap rounded border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-xs font-medium tracking-wider text-emerald-200"
+                  >
+                    机缘 {{ choice.currentRank }} ➔ {{ choice.targetRank }}
+                  </span>
+                  <span
+                    v-else
+                    class="whitespace-nowrap rounded border border-cyan-400/40 bg-cyan-950/60 px-2 py-0.5 text-xs font-medium tracking-wider text-cyan-200"
+                  >
+                    {{ choice.count }}/{{ choice.maxCount }}
+                  </span>
+                  <kbd class="whitespace-nowrap rounded border border-amber-100/35 bg-stone-950/55 px-2 py-1 text-xs text-amber-100">
+                    按 {{ choices.indexOf(choice) + 1 }}
+                  </kbd>
+                </div>
+              </div>
             </div>
 
             <p class="mt-3 text-xs leading-5 text-stone-300">
@@ -117,7 +121,7 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
             </p>
           </div>
 
-          <div class="mt-5 border-t border-amber-100/10 pt-3">
+          <div class="upgrade-selection__stats mt-5 border-t border-amber-100/10 pt-3">
             <span class="block text-xs font-semibold tracking-wide text-amber-200/90">
               {{ choice.statsDescription }}
             </span>
@@ -196,7 +200,7 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
         </div>
       </section>
 
-      <p class="mt-6 text-center text-xs text-stone-400">
+      <p class="upgrade-selection__footer mt-6 text-center text-xs text-stone-400">
         选择后效果立即反映在战场上；推演不消耗吐纳，吐纳不消耗推演。
       </p>
     </div>
@@ -259,5 +263,55 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
 
 .upgrade-selection__ascension-choice {
   background: linear-gradient(145deg, rgb(26 13 36 / 0.56), rgb(8 15 12 / 0.5));
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .upgrade-selection {
+    padding: 0.75rem;
+  }
+
+  .upgrade-selection__card {
+    max-height: calc(100svh - 1.5rem);
+    padding: 1rem;
+  }
+
+  .upgrade-selection__card h2 {
+    margin-top: 0.25rem;
+    font-size: 1.5rem;
+    line-height: 1.2;
+  }
+
+  .upgrade-selection__lead {
+    margin-top: 0.375rem;
+    line-height: 1.35;
+  }
+
+  .upgrade-selection__choices,
+  .upgrade-selection__ascension {
+    margin-top: 0.875rem;
+  }
+
+  .upgrade-selection__choice {
+    padding: 0.75rem;
+  }
+
+  .upgrade-selection__choice p {
+    margin-top: 0.5rem;
+  }
+
+  .upgrade-selection__stats {
+    margin-top: 0.75rem;
+    padding-top: 0.5rem;
+  }
+
+  .upgrade-selection__action-bar {
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    padding-top: 0.625rem;
+  }
+
+  .upgrade-selection__footer {
+    margin-top: 0.75rem;
+  }
 }
 </style>

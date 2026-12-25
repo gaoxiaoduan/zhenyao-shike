@@ -1,7 +1,13 @@
 import type { ArtifactId } from './artifactInventory'
 import type { EnemyRole, QingShiRidgeEnemyId } from './combatRules'
 import type { EnemyAction } from './enemyBehaviorRules'
-import type { WolfKingAttack, WolfKingPhase } from './wolfKingRules'
+import {
+  WOLF_KING_INTRO_DURATION_MS,
+  type WolfKingAttack,
+  type WolfKingHeavyPass,
+  type WolfKingHowlArea,
+  type WolfKingPhase,
+} from './wolfKingRules'
 
 export type EnemyVisualSilhouette =
   | 'boar-demon'
@@ -52,7 +58,7 @@ const ENEMY_SILHOUETTES: Readonly<Record<EnemyVisualSilhouette, {
   'wood-wolf': { accentColor: 0x86efac, baseScale: 1, tint: null },
   'mist-moth': { accentColor: 0xc4b5fd, baseScale: 0.96, tint: null },
   'elite-wolf': { accentColor: 0xfbbf24, baseScale: 1.14, tint: null },
-  'moon-shadow': { accentColor: 0xc4b5fd, baseScale: 0.92, tint: 0x2e1065 },
+  'moon-shadow': { accentColor: 0xc4b5fd, baseScale: 0.98, tint: null },
 }
 
 function enemySilhouette(input: EnemyPresentationInput): EnemyVisualSilhouette {
@@ -283,6 +289,19 @@ export interface BossPresentation {
   readonly animationStep: number
 }
 
+export function resolveBossImpactShake(
+  impactRemainingMs: number,
+  elapsedMs: number,
+  reducedMotion: boolean,
+  enraged = false,
+): number {
+  const remaining = Math.max(0, impactRemainingMs)
+  if (reducedMotion || remaining <= 0) {
+    return 0
+  }
+  return Math.sin(elapsedMs / 28) * (enraged ? 1.5 : 0.8) * Math.min(1, remaining / 120)
+}
+
 export function resolveBossPresentation(input: BossPresentationInput): BossPresentation {
   const isArrival = input.phase === 'arrival' || input.introRemainingMs > 0
   const isEnraged = input.phase === 'enraged'
@@ -302,19 +321,18 @@ export function resolveBossPresentation(input: BossPresentationInput): BossPrese
         ? 'charge-lane'
         : 'none'
   const impactRemainingMs = input.impactRemainingMs ?? 0
-  const shake = input.reducedMotion || isArrival || impactRemainingMs <= 0
-    ? 0
-    : Math.sin(input.elapsedMs / 28) * (isEnraged ? 1.5 : 0.8) * Math.min(1, impactRemainingMs / 120)
+  const shake = isArrival ? 0 : resolveBossImpactShake(impactRemainingMs, input.elapsedMs, input.reducedMotion, isEnraged)
   const animationStep = input.reducedMotion ? 0 : Math.floor(Math.max(0, input.elapsedMs) / 120)
+  const arrivalRemainingRatio = Math.min(1, Math.max(0, input.introRemainingMs / WOLF_KING_INTRO_DURATION_MS))
   return {
     phase: input.phase,
     attack: input.attack,
     arrival: isArrival,
     halo,
     telegraph,
-    tint: isEnraged ? 0xffb4b4 : 0xffffff,
+    tint: isBreachOpen ? 0xffe3a0 : 0xffffff,
     accentColor: isEnraged ? 0xef4444 : 0xc084fc,
-    alpha: isArrival ? 0.35 : 1,
+    alpha: isArrival && !input.reducedMotion ? 1 - arrivalRemainingRatio * 0.32 : 1,
     scale: isBreachOpen ? 1.06 : isEnraged ? 1.02 : 1,
     angle: isBreachOpen && !input.reducedMotion ? Math.sin(input.elapsedMs / 65) * 5 : 0,
     shake,
@@ -327,82 +345,57 @@ export function resolveBossPresentation(input: BossPresentationInput): BossPrese
 
 export type PlayerVisualPose = 'idle' | 'walk' | 'cast' | 'hit' | 'downed'
 
+export const PLAYER_HIT_FEEDBACK_MS = 220
+export const SPELL_CAST_VISUAL_MS = 360
+export const SPELL_BLOCK_VISUAL_MS = 240
+export const SPELL_RELEASE_VISUAL_MS = 300
+
 export interface PlayerPresentationInput {
   readonly facingX: number
-  readonly facingY: number
   readonly isMoving: boolean
   readonly hitFlashMs: number
   readonly hitSparkMs: number
   readonly castPoseMs: number
-  readonly downed: boolean
-  readonly stopBounceRemainingMs: number
-  readonly shieldRemainingMs: number
-  readonly motionPhase?: number
+  readonly downedElapsedMs: number | null
+  readonly motionPhase: number
   readonly elapsedMs: number
   readonly reducedMotion: boolean
 }
 
 export interface PlayerPresentation {
   readonly pose: PlayerVisualPose
-  readonly bob: number
-  readonly scaleX: number
-  readonly scaleY: number
-  readonly angle: number
+  readonly animationStep: number
   readonly flipX: boolean
-  readonly alpha: number
-  readonly tint: number | null
-  readonly hitSparkActive: boolean
-  readonly hitSparkProgress: number
-  readonly motionPhase: number
+  readonly hitFlash: boolean
+  readonly hitSparkProgress: number | null
 }
 
 export function resolvePlayerPresentation(input: PlayerPresentationInput): PlayerPresentation {
-  const pose: PlayerVisualPose = input.downed
-    ? 'downed'
-    : input.hitFlashMs > 0
-      ? 'hit'
-      : input.castPoseMs > 0
-        ? 'cast'
-        : input.isMoving
-          ? 'walk'
-          : 'idle'
-  const motionPhase = input.motionPhase ?? input.elapsedMs / 180
-  const walkBob = input.isMoving && !input.reducedMotion ? Math.sin(motionPhase) * 3 : 0
-  const stopBounce = input.stopBounceRemainingMs > 0 && !input.reducedMotion
-    ? Math.sin((1 - input.stopBounceRemainingMs / 180) * Math.PI) * 4
-    : 0
-  const bob = pose === 'downed' ? 10 : walkBob + stopBounce
-  const squash = pose === 'walk' && !input.reducedMotion
-    ? 1 + Math.sin(motionPhase * 2) * 0.035
-    : pose === 'cast'
-      ? 1.06
-      : 1
-  const angle = pose === 'downed'
-    ? 78
-    : pose === 'hit'
-      ? (input.facingX < 0 ? -10 : 10)
-      : pose === 'cast'
-        ? input.facingX * 7
-        : input.isMoving
-          ? input.facingX * input.facingY * 2
-          : 0
+  let pose: PlayerVisualPose = 'idle'
+  let animationStep = input.reducedMotion ? 0 : Math.floor(input.elapsedMs / 460) % 2
+  if (input.downedElapsedMs !== null) {
+    pose = 'downed'
+    animationStep = input.reducedMotion || input.downedElapsedMs >= 150 ? 1 : 0
+  } else if (input.hitFlashMs > 0 || input.hitSparkMs > 100) {
+    pose = 'hit'
+    animationStep = 0
+  } else if (input.castPoseMs > 0) {
+    pose = 'cast'
+    const elapsed = SPELL_CAST_VISUAL_MS - input.castPoseMs
+    animationStep = input.reducedMotion ? 1 : elapsed < 72 ? 0 : elapsed < 168 ? 1 : 2
+  } else if (input.isMoving) {
+    pose = 'walk'
+    animationStep = input.reducedMotion ? 0 : Math.floor(input.motionPhase / (Math.PI / 2)) % 4
+  }
 
   return {
     pose,
-    bob,
-    scaleX: squash,
-    scaleY: 1 - (squash - 1) * 0.6,
-    angle,
     flipX: input.facingX < -0.1,
-    alpha: pose === 'downed' ? 0.66 : 1,
-    tint: input.hitFlashMs > 0
-      ? 0xffffff
-      : input.shieldRemainingMs > 0
-        ? 0xdff8ff
-        : null,
-    hitSparkActive: input.hitSparkMs > 0,
-    hitSparkProgress: Math.max(0, Math.min(1, 1 - input.hitSparkMs / 220)),
-    motionPhase: input.reducedMotion ? 0 : motionPhase,
+    animationStep,
+    hitFlash: pose === 'hit' && input.hitFlashMs > 0 && !input.reducedMotion,
+    hitSparkProgress: input.hitSparkMs > 0 && pose !== 'downed'
+      ? Math.max(0, 1 - input.hitSparkMs / PLAYER_HIT_FEEDBACK_MS)
+      : null,
   }
 }
 
@@ -439,48 +432,50 @@ export function resolveArtifactProjectilePresentation(
 export interface SpellPresentationInput {
   readonly shieldRemainingMs: number
   readonly castVisualRemainingMs: number
-  readonly impactPulseRemainingMs: number
-  readonly endVisualRemainingMs: number
+  readonly blockVisualRemainingMs: number
+  readonly releaseVisualRemainingMs: number
+  readonly castOrigin: { readonly x: number; readonly y: number }
   readonly elapsedMs: number
   readonly reducedMotion: boolean
 }
 
+export type SpellVisualPhase = 'inactive' | 'cast' | 'sustain' | 'block' | 'release'
+
 export interface SpellPresentation {
-  readonly active: boolean
-  readonly shieldActive: boolean
-  readonly displaySize: number
-  readonly angle: number
-  readonly alpha: number
-  readonly pulseRemainingMs: number
-  readonly pulseProgress: number
+  readonly phase: SpellVisualPhase
+  readonly progress: number
+  readonly rotation: number
+  readonly castOrigin: SpellPresentationInput['castOrigin']
   readonly signature: ArtifactVisualSignature
-  readonly animationStep: number
 }
 
 export function resolveSpellPresentation(input: SpellPresentationInput): SpellPresentation {
-  const active = input.shieldRemainingMs > 0
-    || input.castVisualRemainingMs > 0
-    || input.impactPulseRemainingMs > 0
-    || input.endVisualRemainingMs > 0
-  const pulseRemainingMs = Math.max(
-    input.castVisualRemainingMs,
-    input.impactPulseRemainingMs,
-    input.endVisualRemainingMs,
-  )
+  let phase: SpellVisualPhase = 'inactive'
+  let progress = 0
+  if (input.shieldRemainingMs > 0) {
+    phase = 'sustain'
+    if (input.blockVisualRemainingMs > 0) {
+      phase = 'block'
+      progress = 1 - input.blockVisualRemainingMs / SPELL_BLOCK_VISUAL_MS
+    } else if (input.castVisualRemainingMs > 0) {
+      phase = 'cast'
+      progress = 1 - input.castVisualRemainingMs / SPELL_CAST_VISUAL_MS
+    }
+  } else if (input.releaseVisualRemainingMs > 0) {
+    phase = 'release'
+    progress = 1 - input.releaseVisualRemainingMs / SPELL_RELEASE_VISUAL_MS
+  }
   return {
-    active,
-    shieldActive: input.shieldRemainingMs > 0,
-    displaySize: input.shieldRemainingMs > 0 ? 112 : 94,
-    angle: input.reducedMotion ? 0 : input.elapsedMs / 80,
-    alpha: input.shieldRemainingMs > 0 ? 0.72 : 0.9,
-    pulseRemainingMs,
-    pulseProgress: 1 - pulseRemainingMs / 520,
+    phase,
+    progress: Math.max(0, Math.min(1, progress)),
+    rotation: input.reducedMotion ? 0 : Math.sin(input.elapsedMs / 360) * 0.19,
+    castOrigin: input.castOrigin,
     signature: resolveCombatVisualSignature('xuan-guang-hu-shen-jue'),
-    animationStep: input.reducedMotion ? 0 : Math.floor(input.elapsedMs / 120),
   }
 }
 
 export type CombatFeedbackKind = 'hit' | 'death' | 'dust' | 'breach'
+export type CombatFeedbackPhase = 'impact' | 'release'
 
 export interface CombatFeedbackInput {
   readonly kind: CombatFeedbackKind
@@ -495,17 +490,61 @@ export interface CombatFeedbackInput {
 export interface CombatFeedbackPresentation extends CombatFeedbackInput {
   readonly progress: number
   readonly alpha: number
+  /** Semantic phase lets renderers synchronize the sharp hit with its readable release. */
+  readonly phase: CombatFeedbackPhase
+  /** Radius multiplier for the primary ring. */
+  readonly ringScale: number
+  /** Opacity of the primary ring. */
+  readonly ringAlpha: number
+  /** Opacity of the impact core. */
+  readonly coreAlpha: number
+  /** Number of decorative shards. Reduced motion keeps this at zero. */
+  readonly shardCount: number
+  /** Length multiplier for each decorative shard. */
+  readonly shardLength: number
 }
 
 export function resolveCombatFeedbackPresentation(
   input: CombatFeedbackInput,
   reducedMotion: boolean,
 ): CombatFeedbackPresentation {
-  const progress = Math.max(0, Math.min(1, 1 - input.remainingMs / input.durationMs))
+  const durationMs = Math.max(1, input.durationMs)
+  const progress = Math.max(0, Math.min(1, 1 - input.remainingMs / durationMs))
+  const phase: CombatFeedbackPhase = progress < 0.24 ? 'impact' : 'release'
+  const impactStrength = Math.max(0, 1 - progress / 0.24)
+  const ringScale = input.kind === 'hit'
+    ? 0.68 + progress * 0.62
+    : input.kind === 'death'
+      ? 0.52 + progress * 0.72
+      : input.kind === 'dust'
+        ? 0.56 + progress * 0.5
+        : 0.68 + progress * 0.68
+  const ringAlpha = reducedMotion
+    ? input.kind === 'hit' ? 0.88 : 0.72
+    : Math.max(0.12, 0.24 + impactStrength * 0.76 - progress * 0.2)
+  const coreAlpha = reducedMotion
+    ? 0.74
+    : Math.max(0.08, impactStrength * 0.86 + (phase === 'impact' ? 0.14 : 0))
+  const shardCount = reducedMotion
+    ? 0
+    : input.kind === 'hit'
+      ? 4
+      : input.kind === 'death'
+        ? 6
+        : input.kind === 'breach'
+          ? 4
+          : 0
+  const shardLength = input.kind === 'death' ? 1.15 : input.kind === 'breach' ? 1.3 : 1
   return {
     ...input,
     progress,
-    alpha: reducedMotion ? 0.72 : Math.max(0.12, 1 - progress),
+    alpha: ringAlpha,
+    phase,
+    ringScale,
+    ringAlpha,
+    coreAlpha,
+    shardCount,
+    shardLength,
   }
 }
 
@@ -600,6 +639,7 @@ export interface PositionedEnemyPresentation {
   readonly y: number
   readonly directionX: number
   readonly directionY: number
+  readonly chargeReach: number
   readonly radius: number
   readonly health: number
   readonly maxHealth: number
@@ -610,14 +650,10 @@ export interface PositionedEnemyPresentation {
 export interface PositionedBossPresentation {
   readonly x: number
   readonly y: number
+  readonly flipX: boolean
   readonly radius: number
-  readonly health: number
-  readonly maxHealth: number
-  readonly chargeDirectionX: number
-  readonly chargeDirectionY: number
-  readonly howlDirectionX: number
-  readonly howlDirectionY: number
-  readonly howlProgress: number
+  readonly heavyPass: WolfKingHeavyPass | null
+  readonly howl: { readonly area: WolfKingHowlArea; readonly remainingMs: number } | null
   readonly presentation: BossPresentation
 }
 
@@ -658,29 +694,11 @@ export type CombatPresentationFrameInput = {
     readonly health: number
     readonly maxHealth: number
   }
-  readonly enemies: readonly ({
-    readonly x: number
-    readonly y: number
-    readonly directionX: number
-    readonly directionY: number
-    readonly radius: number
-    readonly health: number
-    readonly maxHealth: number
-    readonly isElite: boolean
+  readonly enemies: readonly (Omit<PositionedEnemyPresentation, 'presentation'> & {
     readonly input: Omit<EnemyPresentationInput, 'elapsedMs' | 'reducedMotion'>
   })[]
-  readonly boss: ({
-    readonly x: number
-    readonly y: number
-    readonly radius: number
-    readonly health: number
-    readonly maxHealth: number
-    readonly chargeDirectionX: number
-    readonly chargeDirectionY: number
-    readonly howlDirectionX: number
-    readonly howlDirectionY: number
-    readonly howlProgress: number
-    readonly input: Omit<BossPresentationInput, 'elapsedMs' | 'reducedMotion'>
+  readonly boss: (Omit<PositionedBossPresentation, 'presentation' | 'flipX'> & {
+    readonly input: Omit<BossPresentationInput, 'elapsedMs' | 'reducedMotion' | 'howlRemainingMs'>
   }) | null
   readonly projectiles: readonly ({
     readonly x: number
@@ -709,6 +727,7 @@ export function resolveCombatPresentationFrame(input: CombatPresentationFrameInp
     y: enemy.y,
     directionX: enemy.directionX,
     directionY: enemy.directionY,
+    chargeReach: enemy.chargeReach,
     radius: enemy.radius,
     health: enemy.health,
     maxHealth: enemy.maxHealth,
@@ -724,16 +743,13 @@ export function resolveCombatPresentationFrame(input: CombatPresentationFrameInp
     : {
         x: input.boss.x,
         y: input.boss.y,
+        flipX: input.boss.heavyPass ? Math.cos(input.boss.heavyPass.angle) < 0 : input.player.x < input.boss.x,
         radius: input.boss.radius,
-        health: input.boss.health,
-        maxHealth: input.boss.maxHealth,
-        chargeDirectionX: input.boss.chargeDirectionX,
-        chargeDirectionY: input.boss.chargeDirectionY,
-        howlDirectionX: input.boss.howlDirectionX,
-        howlDirectionY: input.boss.howlDirectionY,
-        howlProgress: input.boss.howlProgress,
+        heavyPass: input.boss.heavyPass,
+        howl: input.boss.howl,
         presentation: resolveBossPresentation({
           ...input.boss.input,
+          howlRemainingMs: input.boss.howl?.remainingMs ?? 0,
           elapsedMs: input.elapsedMs,
           reducedMotion: input.reducedMotion,
         }),

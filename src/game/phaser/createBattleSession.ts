@@ -1,6 +1,5 @@
 import * as Phaser from 'phaser'
-import actorAtlasUrl from '../../assets/game/qingshi-actors.png'
-import combatActorAtlasUrl from '../../assets/game/qingshi-combat-actors.png'
+import wolfAtlasUrl from '../../assets/game/qingshi-wolves.png'
 import commonActorAtlasLeftUrl from '../../assets/game/qingshi-common-actors-left.png'
 import commonActorAtlasRightUrl from '../../assets/game/qingshi-common-actors-right.png'
 import artifactCombatEffectsAtlasUrl from '../../assets/game/artifact-combat-effects.png'
@@ -24,7 +23,10 @@ import {
   computeCombatCamera,
   isInsideTargetingEnvelope,
   projectRadarPoint,
+  type WeightedRadarPoint,
+  type WorldPoint,
 } from '../domain/battlefieldSpatialRules'
+import { CombatSpatialGrid } from '../domain/combatSpatialGrid'
 import {
   applyEnemyPressure,
   BASE_PLAYER_SPEED,
@@ -42,20 +44,21 @@ import {
 import {
   advanceEnemyBehavior,
   createEnemyBehaviorState,
+  enemyChargeReach,
   type EnemyBehaviorState,
 } from '../domain/enemyBehaviorRules'
 import {
+  PLAYER_HIT_FEEDBACK_MS,
   resolveCombatPresentationFrame,
+  SPELL_BLOCK_VISUAL_MS,
+  SPELL_CAST_VISUAL_MS,
+  SPELL_RELEASE_VISUAL_MS,
   type CombatPresentationAdapter,
   type CombatPresentationFrame,
   type ArtifactFieldPresentation,
   type CombatFeedbackPresentation,
   type PositionedArtifactProjectilePresentation,
-  type PositionedBossPresentation,
-  type PositionedEnemyProjectilePresentation,
   type PositionedEnemyPresentation,
-  type PositionedPlayerPresentation,
-  type SpellPresentation,
 } from '../domain/combatPresentation'
 import { resolveCombatPresentationCheckpoint } from '../domain/combatPresentationAcceptance'
 import {
@@ -65,6 +68,7 @@ import {
   createLingquanEventState,
   damageDemonLair,
   generateQingShiRidgeLayout,
+  LINGQUAN_GUIDE_RADIUS_PADDING,
   markDemonLairGuardDefeated,
   updateLingquanTrigger,
   updateDemonLairTrigger,
@@ -75,7 +79,7 @@ import {
 import { createInputIntent, type InputIntent } from '../domain/inputIntent'
 import type { BaseArtifactId } from '../domain/initialArtifactSelection'
 import type { OnboardingStep } from '../domain/onboardingProgress'
-import { advancePlayerDamageState, resolvePlayerDamage, type PlayerDamageKind } from '../domain/playerDamageRules'
+import { advancePlayerDamageState, PROTECTIVE_SPELL_KNOCKBACK_RADIUS, resolvePlayerDamage, type PlayerDamageKind } from '../domain/playerDamageRules'
 import {
   advanceRunProgress,
   calculateRunElapsedMs,
@@ -92,27 +96,40 @@ import {
   createWolfKingEncounter,
   createWolfKingMinionStats,
   damageWolfKing,
+  getWolfKingHeavyPassPosition,
+  isWolfKingHeavyHit,
+  isWolfKingHowlHit,
+  locateWolfKingArrival,
+  planWolfKingHeavyPass,
   resolveWolfKingAttack,
+  WOLF_KING_BODY_RADIUS,
   WOLF_KING_COMBAT_SPEED,
   WOLF_KING_CONTACT_DAMAGE_PER_SECOND,
+  WOLF_KING_ENRAGED_HEALTH_RATIO,
   WOLF_KING_ENRAGED_SPEED,
+  WOLF_KING_HEAVY_HIT_RADIUS,
   WOLF_KING_HOWL_DAMAGE,
   WOLF_KING_HOWL_DURATION_MS,
-  WOLF_KING_HOWL_RADIUS,
-  WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE,
-  isWolfKingHowlHit,
-  WOLF_KING_ENRAGED_HEALTH_RATIO,
   WOLF_KING_MOON_SHADOW_LIMIT,
+  WOLF_KING_WORLD_INSET,
   type WolfKingEncounter,
   type WolfKingEvent,
+  type WolfKingHeavyPass,
+  type WolfKingHowlArea,
 } from '../domain/wolfKingRules'
 import type {
   BattleInstrumentationSnapshot,
+  BattleRadarMarker,
   CreateGameSessionOptions,
   BattleRuntimeOutput,
 } from '../session/GameSession'
-import { createBrowserFactsAdapter } from '../platform/browserFacts'
+import { evaluateBattlePerformanceBudget } from '../platform/performanceBudget'
+import type { BattleViewport } from '../platform/viewportPolicy'
 import { createGameSessionController, type BattleRuntime } from '../session/GameSessionController'
+import { createStaticTerrain, createTerrainLandmarkRenderer, preloadTerrainArt } from './terrainRenderer'
+import { renderArtifactProjectile, renderEnemyProjectiles as renderProjectileLayerEnemyProjectiles, type ProjectileGraphics } from './projectileRenderer'
+import { createPlayerRenderer, preloadPlayerPresentation } from './playerRenderer'
+import { renderWolfKing, WOLF_FRAME_SIZE } from './wolfKingRenderer'
 
 const WORLD_SIZE = 2048
 const PLAYER_SPEED = BASE_PLAYER_SPEED
@@ -120,6 +137,12 @@ const HUD_INTERVAL_MS = 120
 const SPELL_COOLDOWN_MS = 10_000
 const SPELL_SHIELD_DURATION_MS = 1_500
 const RESULT_FREEZE_MS = 600
+const PLAYER_HIT_FLASH_MS = 80
+const ENEMY_CONTACT_PADDING = 22
+const ENEMY_WORLD_INSET = 24
+const BOSS_IMPACT_DURATION_MS = 120
+const BOSS_CAMERA_SHAKE_INTENSITY = 0.006
+const SWORD_WING_TARGET_LIMIT = 3
 const COMMON_ACTOR_ATLAS_FRAME_COUNT = 20
 const COMMON_ACTOR_ATLAS_FRAME_SIZE = 264
 
@@ -130,27 +153,11 @@ function resolveCommonActorAtlas(frame: number) {
     : { textureKey: 'qingshi-common-actors-right', frame: normalizedFrame - COMMON_ACTOR_ATLAS_FRAME_COUNT }
 }
 
-const ARTIFACT_COMBAT_ICON_INDEX: Readonly<Record<ArtifactId, number>> = {
-  'qing-feng-jian-xia': 0,
-  'lei-zhuan-fu-ce': 1,
-  'si-xiang-zhen-qi': 2,
-  'fu-yao-yu-yi': 3,
-  'zhu-xie-jian-zhen': 4,
-  'liu-guang-jian-yi': 5,
-  'jiu-xiao-lei-zhen': 6,
-}
-
 function resolveEnemyPresentationFrame(presentation: PositionedEnemyPresentation['presentation']) {
   if (presentation.silhouette === 'moon-shadow') {
     return {
-      textureKey: 'qingshi-combat-actors',
-      frame: presentation.pose === 'windup'
-        ? 1
-        : presentation.pose === 'attack'
-          ? 2
-          : presentation.pose === 'recover'
-            ? 3
-            : 0,
+      textureKey: 'qingshi-wolves',
+      frame: presentation.pose === 'approach' ? presentation.animationStep % 4 : 3,
     }
   }
 
@@ -172,28 +179,6 @@ function resolveEnemyPresentationFrame(presentation: PositionedEnemyPresentation
           : 8 + animationStep % 2
   return resolveCommonActorAtlas(baseFrame + poseFrame)
 }
-
-function resolveBossPresentationFrame(presentation: PositionedBossPresentation['presentation']) {
-  const animationStep = presentation.animationStep
-  const frame = presentation.phase === 'enraged'
-    ? presentation.halo === 'breach-open'
-      ? 11
-      : presentation.attack === 'assault' || presentation.attack === 'assault-warning'
-        ? 10 + animationStep % 2
-        : presentation.attack === 'charge' || presentation.attack === 'charge-warning'
-          ? 8 + animationStep % 2
-          : 8 + animationStep % 4
-    : presentation.arrival
-      ? 4
-      : presentation.attack === 'assault' || presentation.attack === 'assault-warning'
-        ? 7 + animationStep % 2
-        : presentation.attack === 'charge' || presentation.attack === 'charge-warning'
-          ? 6 + animationStep % 2
-          : 5 + animationStep % 3
-  return { textureKey: 'qingshi-combat-actors', frame }
-}
-
-const ABANDONED_VILLAGE = { x: 1160, y: 1040, width: 290, height: 190 } as const
 
 interface Enemy {
   kind: 'enemy'
@@ -226,8 +211,6 @@ interface BossSpatialState {
   y: number
   readonly radius: number
   readonly sprite: Phaser.GameObjects.Image
-  chargeDirectionX: number
-  chargeDirectionY: number
 }
 
 interface DemonLairSpatialState {
@@ -249,6 +232,7 @@ interface Projectile {
   damage: number
   artifactId: ArtifactId
   aoeRadius?: number
+  hitTargets?: Array<Enemy | 'boss' | 'lair'>
 }
 
 interface EnemyProjectile {
@@ -265,6 +249,13 @@ interface Spirit {
   x: number
   y: number
   value: number
+}
+
+interface SpiritPickupCluster {
+  x: number
+  y: number
+  value: number
+  count: number
 }
 
 interface ThunderEffect {
@@ -291,29 +282,32 @@ const DETERMINISTIC_ACCEPTANCE_SEED = 20260818
 
 export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentationAdapter {
   private readonly reportRuntimeOutput: (event: BattleRuntimeOutput) => void
-  private readonly renderScale: number
-  private compactRadar: boolean
   private readonly elapsedTimeScale: number
   private readonly emitInstrumentation?: (snapshot: BattleInstrumentationSnapshot) => void
   private readonly deterministicAcceptance: boolean
   private readonly practiceMode: boolean
   private reducedMotion: boolean
   private graphics!: Phaser.GameObjects.Graphics
-  private radarGraphics!: Phaser.GameObjects.Graphics
-  private radarLabel!: Phaser.GameObjects.Text
-  private spiritNodeLabels: Phaser.GameObjects.Text[] = []
-  private playerSprite!: Phaser.GameObjects.Image
-  private spellPresentationSprite!: Phaser.GameObjects.Image
+  private renderLandmarks!: ReturnType<typeof createTerrainLandmarkRenderer>
+  private renderPlayer!: ReturnType<typeof createPlayerRenderer>
   private inputIntent = createInputIntent()
   private progress: RunProgress = createRunProgress()
   private player = { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2, health: 100, maxHealth: 100 }
   private enemies: Enemy[] = []
+  private readonly enemySpatialGrid = new CombatSpatialGrid<Enemy>(128)
   private enemySpritePool: Phaser.GameObjects.Image[] = []
   private projectiles: Projectile[] = []
+  private projectilePool: Projectile[] = []
   private artifactProjectileSprites: Phaser.GameObjects.Image[] = []
   private enemyProjectiles: EnemyProjectile[] = []
+  private enemyProjectilePool: EnemyProjectile[] = []
   private spirits: Spirit[] = []
+  private spiritPool: Spirit[] = []
+  private spiritClusters: SpiritPickupCluster[] = []
+  private spiritClustersDirty = true
+  private recalledSpiritExperience = 0
   private thunderEffects: ThunderEffect[] = []
+  private thunderEffectPool: ThunderEffect[] = []
   private combatBursts: CombatBurst[] = []
   private combatBurstPool: CombatBurst[] = []
   private build: ArtifactBuildState
@@ -332,23 +326,16 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private bossSpatial?: BossSpatialState
   private bossStartedPresentationElapsedMs: number | null = null
   private bossReachedEnraged = false
+  private bossHeavyPass: WolfKingHeavyPass | null = null
+  private bossHowlArea: WolfKingHowlArea | null = null
   private bossHowlRemainingMs = 0
-  private bossHowlElapsedMs = 0
-  private bossHowlDirectionX = 0
-  private bossHowlDirectionY = 1
-  private bossHowlResolved = true
-  private bossBreachRemainingMs = 0
-  private bossAttackAvoidanceWindowMs = 0
-  private bossAttackResolved = false
   private bossImpactRemainingMs = 0
   private musicStage: MusicStage = 'opening'
   private defeatedEnemies = 0
   private defeatedElites = 0
   private distanceTravelled = 0
   private finalDamageSource: DamageSource = 'unknown'
-  private viewportWidth: number
-  private viewportHeight: number
-  private cameraZoom = 1
+  private viewport: BattleViewport
 
   private swordElapsedMs = 0
   private thunderElapsedMs = 0
@@ -362,32 +349,28 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private spawnOrdinal = 0
   private spellCooldownMs = 0
   private shieldRemainingMs = 0
-  private shieldBlockedFeedback = false
+  private shieldBlockFeedback: PlayerDamageKind | null = null
   private hitProtectionRemainingMs = 0
   private playerHitFlashMs = 0
   private playerHitSparkMs = 0
-  private playerCastPoseMs = 0
   private playerDowned = false
+  private endingPresentationElapsedMs = 0
   private playerMotionPhase = 0
   private playerFacingX = 0
-  private playerFacingY = 1
   private wasPlayerMoving = false
-  private playerStopBounceRemainingMs = 0
   private lastPlayerStepIndex = -1
   private spellCastVisualRemainingMs = 0
-  private spellEndVisualRemainingMs = 0
-  private spellImpactPulseRemainingMs = 0
+  private spellReleaseVisualRemainingMs = 0
+  private spellBlockVisualRemainingMs = 0
+  private spellCastOrigin = { x: 0, y: 0 }
   private hudElapsedMs = HUD_INTERVAL_MS
   private hitAudioCooldownMs = 0
   private ended = false
 
   constructor(
     reportRuntimeOutput: (event: BattleRuntimeOutput) => void,
-    renderScale: number,
+    viewport: BattleViewport,
     reducedMotion: boolean,
-    viewportWidth: number,
-    viewportHeight: number,
-    compactRadar: boolean,
     runSeed: number,
     elapsedTimeScale: number,
     emitInstrumentation?: (snapshot: BattleInstrumentationSnapshot) => void,
@@ -396,11 +379,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   ) {
     super({ key: 'qing-shi-ridge' })
     this.reportRuntimeOutput = reportRuntimeOutput
-    this.renderScale = renderScale
+    this.viewport = viewport
     this.reducedMotion = reducedMotion
-    this.viewportWidth = viewportWidth
-    this.viewportHeight = viewportHeight
-    this.compactRadar = compactRadar
     this.elapsedTimeScale = Math.max(1, elapsedTimeScale)
     this.emitInstrumentation = emitInstrumentation
     this.deterministicAcceptance = deterministicAcceptance
@@ -414,7 +394,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
   preload() {
     this.load.image('qingshi-ground', groundTextureUrl)
-    this.load.spritesheet('qingshi-actors', actorAtlasUrl, { frameWidth: 512, frameHeight: 512 })
+    preloadPlayerPresentation(this)
+    preloadTerrainArt(this)
     // Common actor cells have a transparent four-pixel gutter so WebGL filtering
     // cannot sample a neighboring monster when the sprite is scaled.
     this.load.spritesheet('qingshi-common-actors-left', commonActorAtlasLeftUrl, {
@@ -425,7 +406,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       frameWidth: COMMON_ACTOR_ATLAS_FRAME_SIZE,
       frameHeight: COMMON_ACTOR_ATLAS_FRAME_SIZE,
     })
-    this.load.spritesheet('qingshi-combat-actors', combatActorAtlasUrl, { frameWidth: 256, frameHeight: 768 })
+    this.load.spritesheet('qingshi-wolves', wolfAtlasUrl, { frameWidth: WOLF_FRAME_SIZE, frameHeight: WOLF_FRAME_SIZE })
     this.load.spritesheet('artifact-combat-effects', artifactCombatEffectsAtlasUrl, { frameWidth: 128, frameHeight: 128 })
   }
 
@@ -435,33 +416,12 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       .setOrigin(0)
       .setTileScale(0.42)
       .setDepth(-3)
+    createStaticTerrain(this, this.terrainLayout, WORLD_SIZE)
     this.graphics = this.add.graphics().setDepth(2)
-    this.radarGraphics = this.add.graphics().setDepth(30)
-    this.radarLabel = this.add.text(0, 0, '战场雷达', {
-      color: '#fef3c7',
-      fontFamily: '"Noto Sans SC", sans-serif',
-      fontSize: '12px',
-      fontStyle: 'bold',
-    }).setOrigin(0, 1).setDepth(31)
-    this.playerSprite = this.add
-      .image(this.player.x, this.player.y, 'qingshi-actors', 0)
-      .setDisplaySize(84, 84)
-      .setDepth(4)
-    this.spellPresentationSprite = this.add
-      .image(this.player.x, this.player.y, 'artifact-combat-effects', 28)
-      .setDisplaySize(112, 112)
-      .setDepth(5)
-      .setVisible(false)
-    this.spiritNodeLabels = this.terrainLayout.spiritNodes.map((node) => this.add.text(node.x, node.y + 36, '灵脉石坛', {
-      color: '#d6d3d1',
-      fontFamily: '"Noto Sans SC", sans-serif',
-      fontSize: '12px',
-      fontStyle: 'bold',
-      stroke: '#07130d',
-      strokeThickness: 4,
-    }).setOrigin(0.5, 0).setDepth(5).setVisible(false))
+    this.renderPlayer = createPlayerRenderer(this, this.graphics)
+    this.renderLandmarks = createTerrainLandmarkRenderer(this, this.graphics, this.terrainLayout.spiritNodes, this.demonLair)
     this.cameras.main.setBounds(0, 0, WORLD_SIZE, WORLD_SIZE)
-    this.resizeViewport(this.viewportWidth, this.viewportHeight)
+    this.resizeViewport(this.viewport)
     this.updateDiscoveredLandmarks()
     this.updateHudText()
     this.renderBattlefield()
@@ -469,23 +429,39 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   update(_time: number, deltaMs: number) {
-    if (this.paused || this.ended || this.build.decision?.type === 'initial-artifact-selection') {
+    if (this.paused || this.build.decision) {
       return
     }
 
     const stepMs = Math.min(deltaMs, 50)
+    if (this.ended) {
+      if (this.endingPresentationElapsedMs < RESULT_FREEZE_MS) {
+        this.endingPresentationElapsedMs += stepMs
+        this.presentationElapsedMs += stepMs
+        this.advanceCombatBursts(stepMs)
+        this.renderBattlefield()
+      }
+      return
+    }
     this.presentationElapsedMs += stepMs
     const previousPhase = this.progress.phase
     this.progress = advanceRunProgress(this.progress, stepMs * this.elapsedTimeScale)
-    this.syncMusicStage()
-    if (!this.practiceMode) {
+    if (!this.practiceMode && this.progress.phase === 'growth') {
       this.demonLair = updateDemonLairTrigger(this.demonLair, this.progress.elapsedMs)
       this.lingquanEvent = updateLingquanTrigger(this.lingquanEvent, this.progress.elapsedMs)
     }
     if (previousPhase === 'growth' && this.progress.phase === 'boss') {
-      this.startBossEncounter()
+      this.prepareBossEncounter()
     }
     this.movePlayer(stepMs)
+    if (this.progress.phase === 'boss' && !this.boss) {
+      this.advanceBossTransition(stepMs)
+      this.updateCamera()
+      this.renderBattlefield()
+      return
+    }
+
+    this.syncMusicStage()
     this.advanceBattlefieldEvents(stepMs)
     if (this.paused) {
       this.updateCamera()
@@ -499,7 +475,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       this.renderBattlefield()
       return
     }
-    this.collectSpirits(stepMs)
+    this.grantCollectedExperience(this.collectSpirits(stepMs))
     if (this.paused) {
       this.updateCamera()
       this.renderBattlefield()
@@ -525,20 +501,17 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       shieldRemainingMs: this.shieldRemainingMs,
     }, stepMs)
     this.shieldRemainingMs = damageState.shieldRemainingMs
+    this.spellReleaseVisualRemainingMs = Math.max(0, this.spellReleaseVisualRemainingMs - stepMs)
     if (shieldWasActive && this.shieldRemainingMs === 0) {
-      this.spellEndVisualRemainingMs = 360
+      this.spellReleaseVisualRemainingMs = SPELL_RELEASE_VISUAL_MS
       this.emitAudio('spell-end')
     }
     this.hitProtectionRemainingMs = damageState.hitProtectionRemainingMs
-    this.bossAttackAvoidanceWindowMs = Math.max(0, this.bossAttackAvoidanceWindowMs - stepMs)
     this.bossImpactRemainingMs = Math.max(0, this.bossImpactRemainingMs - stepMs)
     this.playerHitFlashMs = Math.max(0, this.playerHitFlashMs - stepMs)
     this.playerHitSparkMs = Math.max(0, this.playerHitSparkMs - stepMs)
-    this.playerCastPoseMs = Math.max(0, this.playerCastPoseMs - stepMs)
-    this.playerStopBounceRemainingMs = Math.max(0, this.playerStopBounceRemainingMs - stepMs)
     this.spellCastVisualRemainingMs = Math.max(0, this.spellCastVisualRemainingMs - stepMs)
-    this.spellEndVisualRemainingMs = Math.max(0, this.spellEndVisualRemainingMs - stepMs)
-    this.spellImpactPulseRemainingMs = Math.max(0, this.spellImpactPulseRemainingMs - stepMs)
+    this.spellBlockVisualRemainingMs = Math.max(0, this.spellBlockVisualRemainingMs - stepMs)
     this.pickupRadiusBoostRemainingMs = Math.max(0, this.pickupRadiusBoostRemainingMs - stepMs)
     this.hitAudioCooldownMs = Math.max(0, this.hitAudioCooldownMs - stepMs)
     this.advanceCombatBursts(stepMs)
@@ -585,7 +558,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       return
     }
 
-    this.inputIntent = createInputIntent({ moveX: intent.moveX, moveY: intent.moveY })
+    this.inputIntent = intent
   }
 
   castSpell() {
@@ -749,21 +722,22 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
   }
 
-  resizeViewport(width: number, height: number) {
-    this.viewportWidth = width
-    this.viewportHeight = height
+  resizeViewport(viewport: BattleViewport) {
+    this.viewport = viewport
     if (!this.cameras?.main) {
       return
     }
-    const camera = computeCombatCamera({ viewportWidth: width, viewportHeight: height, worldSize: WORLD_SIZE })
-    this.cameraZoom = camera.zoom
-    this.cameras.main.setSize(width * this.renderScale, height * this.renderScale)
-    this.cameras.main.setZoom(this.cameraZoom * this.renderScale)
+    const camera = computeCombatCamera({
+      viewportWidth: viewport.internalWidth,
+      viewportHeight: viewport.internalHeight,
+      worldSize: WORLD_SIZE,
+    })
+    this.cameras.main.setSize(viewport.renderWidth, viewport.renderHeight)
+    this.cameras.main.setZoom(
+      viewport.renderWidth / camera.worldWidth,
+      viewport.renderHeight / camera.worldHeight,
+    )
     this.updateCamera()
-  }
-
-  setCompactRadar(compact: boolean) {
-    this.compactRadar = compact
   }
 
   setReducedMotion(reducedMotion: boolean) {
@@ -779,118 +753,127 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     return min + (max - min) * this.nextRandom()
   }
 
+  private prepareBossEncounter() {
+    for (const enemy of this.enemies) {
+      this.releaseEnemySprite(enemy.sprite)
+    }
+    this.enemies.length = 0
+    this.enemySpatialGrid.rebuild(this.enemies)
+    if (this.demonLair.active || this.demonLair.phase === 'destroyed') {
+      this.demonLair = { ...this.demonLair, phase: 'expired', active: false, travelRemainingMs: 0, battleRemainingMs: 0 }
+    }
+    if (this.lingquanEvent.phase === 'available' || this.lingquanEvent.phase === 'guiding') {
+      this.lingquanEvent = { ...this.lingquanEvent, phase: 'expired', travelRemainingMs: 0 }
+    }
+    for (const projectile of this.projectiles) {
+      this.releaseProjectile(projectile)
+    }
+    this.projectiles.length = 0
+    for (const projectile of this.enemyProjectiles) {
+      this.enemyProjectilePool.push(projectile)
+    }
+    this.enemyProjectiles.length = 0
+    for (const effect of this.thunderEffects) {
+      this.thunderEffectPool.push(effect)
+    }
+    this.thunderEffects.length = 0
+    this.recalledSpiritExperience = 0
+    this.spiritClusters.length = 0
+    this.updateHudText()
+  }
+
+  private advanceBossTransition(stepMs: number) {
+    this.recalledSpiritExperience += this.collectSpirits(stepMs, true)
+    if (this.spirits.length > 0) {
+      return
+    }
+
+    this.grantCollectedExperience(this.recalledSpiritExperience)
+    this.recalledSpiritExperience = 0
+    if (this.build.decision) {
+      this.updateHudText()
+    } else {
+      this.startBossEncounter()
+    }
+  }
+
   private startBossEncounter() {
-    this.recallEnemiesForBossTransition()
-    this.projectiles = []
-    this.enemyProjectiles = []
-    this.thunderEffects = []
-    const angle = this.randomBetween(0, Math.PI * 2)
-    const distance = 180
+    const arrival = locateWolfKingArrival(this.player, this.randomBetween(0, Math.PI * 2), WORLD_SIZE)
     this.boss = createWolfKingEncounter()
     this.bossReachedEnraged = false
     this.bossStartedPresentationElapsedMs = this.presentationElapsedMs
     this.bossSpatial = {
       kind: 'boss',
-      x: Phaser.Math.Clamp(this.player.x + Math.cos(angle) * distance, 80, WORLD_SIZE - 80),
-      y: Phaser.Math.Clamp(this.player.y + Math.sin(angle) * distance, 80, WORLD_SIZE - 80),
-      radius: 38,
-      chargeDirectionX: 0,
-      chargeDirectionY: 0,
+      x: arrival.x,
+      y: arrival.y,
+      radius: WOLF_KING_BODY_RADIUS,
       sprite: this.add
-        .image(this.player.x, this.player.y, 'qingshi-combat-actors', 4)
-        .setDisplaySize(172, 172)
+        .image(arrival.x, arrival.y, 'qingshi-wolves', 4)
         .setDepth(4),
     }
-    this.bossSpatial.sprite.setPosition(this.bossSpatial.x, this.bossSpatial.y)
+    this.bossHeavyPass = null
+    this.bossHowlArea = null
     this.bossHowlRemainingMs = 0
-    this.bossHowlElapsedMs = 0
-    this.bossHowlDirectionX = 0
-    this.bossHowlDirectionY = 1
-    this.bossHowlResolved = true
-    this.bossBreachRemainingMs = 0
-    this.bossAttackAvoidanceWindowMs = 0
-    this.bossAttackResolved = false
     this.bossImpactRemainingMs = 0
-    this.reportRuntimeOutput({
-      type: 'effect',
-      effect: { type: 'audio', intent: { type: 'music', stage: 'boss' } },
-    })
+    this.syncMusicStage()
     this.emitAudio('boss-arrival')
     this.updateHudText()
   }
 
-  private recallEnemiesForBossTransition() {
-    for (const enemy of this.enemies) {
-      this.releaseEnemySprite(enemy.sprite)
-    }
-    this.enemies = []
-  }
-
   private updateBoss(stepMs: number) {
-    if (!this.boss || !this.bossSpatial || this.boss.phase === 'defeated') {
+    const spatial = this.bossSpatial
+    if (!this.boss || !spatial || this.boss.phase === 'defeated') {
       return
     }
 
-    const howlWasActive = this.bossHowlRemainingMs > 0
     this.bossHowlRemainingMs = Math.max(0, this.bossHowlRemainingMs - stepMs)
-    if (howlWasActive) {
-      this.bossHowlElapsedMs = Math.min(WOLF_KING_HOWL_DURATION_MS, this.bossHowlElapsedMs + stepMs)
-    }
+    const previousAttack = this.boss.attack
     const result = advanceWolfKingEncounter(this.boss, stepMs)
     this.boss = result.encounter
     this.bossReachedEnraged = this.bossReachedEnraged || this.boss.phase === 'enraged'
-    this.bossBreachRemainingMs = this.boss.breachRemainingMs
     this.handleWolfKingEvents(result.events)
-    if (this.ended || !this.boss || this.boss.phase === 'arrival' || this.boss.phase === 'defeated') {
+    if (this.ended || this.boss.phase === 'arrival' || this.boss.phase === 'defeated') {
       return
     }
 
-    const distance = Phaser.Math.Distance.Between(
-      this.bossSpatial.x,
-      this.bossSpatial.y,
-      this.player.x,
-      this.player.y,
-    )
-    const directionX = (this.player.x - this.bossSpatial.x) / Math.max(distance, 1)
-    const directionY = (this.player.y - this.bossSpatial.y) / Math.max(distance, 1)
-    const isHeavyAttack = this.boss.attack === 'charge' || this.boss.attack === 'assault'
-    const speed = isHeavyAttack
-      ? (this.boss.attack === 'assault' ? WOLF_KING_ENRAGED_SPEED * 3.4 : WOLF_KING_COMBAT_SPEED * 4.6)
-      : this.boss.phase === 'enraged' ? WOLF_KING_ENRAGED_SPEED : WOLF_KING_COMBAT_SPEED
-    const moveDirectionX = isHeavyAttack ? this.bossSpatial.chargeDirectionX : directionX
-    const moveDirectionY = isHeavyAttack ? this.bossSpatial.chargeDirectionY : directionY
-    const canMove = this.boss.attack !== 'charge-warning' && this.boss.attack !== 'assault-warning'
-    this.bossSpatial.x = Phaser.Math.Clamp(
-      this.bossSpatial.x + (canMove ? moveDirectionX * speed * (stepMs / 1_000) : 0),
-      60,
-      WORLD_SIZE - 60,
-    )
-    this.bossSpatial.y = Phaser.Math.Clamp(
-      this.bossSpatial.y + (canMove ? moveDirectionY * speed * (stepMs / 1_000) : 0),
-      60,
-      WORLD_SIZE - 60,
-    )
-
-    if (!isHeavyAttack && this.boss.attack === 'none' && distance < this.bossSpatial.radius + 24) {
-      this.receivePlayerDamage(
-        this.player.health - WOLF_KING_CONTACT_DAMAGE_PER_SECOND * (stepMs / 1_000),
-        'wolf-king-contact',
-      )
+    if (this.bossHeavyPass && (this.boss.attack === 'charge' || this.boss.attack === 'assault')) {
+      const position = getWolfKingHeavyPassPosition(this.bossHeavyPass, this.boss.attackRemainingMs)
+      spatial.x = position.x
+      spatial.y = position.y
+    } else if (this.boss.attack === 'none' && previousAttack !== 'charge' && previousAttack !== 'assault') {
+      const dx = this.player.x - spatial.x
+      const dy = this.player.y - spatial.y
+      const distance = Math.hypot(dx, dy)
+      const speed = this.boss.phase === 'enraged' ? WOLF_KING_ENRAGED_SPEED : WOLF_KING_COMBAT_SPEED
+      const stride = speed * stepMs / 1_000 / Math.max(distance, 1)
+      spatial.x = Phaser.Math.Clamp(spatial.x + dx * stride, WOLF_KING_WORLD_INSET, WORLD_SIZE - WOLF_KING_WORLD_INSET)
+      spatial.y = Phaser.Math.Clamp(spatial.y + dy * stride, WOLF_KING_WORLD_INSET, WORLD_SIZE - WOLF_KING_WORLD_INSET)
+      if (distance < spatial.radius + 24) {
+        this.receivePlayerDamage(
+          this.player.health - WOLF_KING_CONTACT_DAMAGE_PER_SECOND * (stepMs / 1_000),
+          'wolf-king-contact',
+        )
+      }
     }
 
-    if (howlWasActive && this.bossHowlRemainingMs === 0 && !this.bossHowlResolved) {
-      this.resolveBossHowl()
+    if (this.bossHowlArea && this.bossHowlRemainingMs === 0) {
+      const area = this.bossHowlArea
+      this.bossHowlArea = null
+      if (this.player.health > 0 && isWolfKingHowlHit(area, this.player)) {
+        this.receivePlayerDamage(this.player.health - WOLF_KING_HOWL_DAMAGE, 'moon-howl', true)
+      }
     }
   }
 
   private handleWolfKingEvents(events: readonly WolfKingEvent[]) {
+    const spatial = this.bossSpatial
+    if (!spatial) return
+
     for (const event of events) {
       if (event.type === 'enraged') {
         this.emitAudio('boss-enraged')
-        this.bossImpactRemainingMs = 120
-        if (this.bossSpatial) {
-          this.spawnCombatBurst('breach', this.bossSpatial.x, this.bossSpatial.y, 0xef4444, 720, 96)
-        }
+        this.triggerBossImpactFeedback()
+        this.spawnCombatBurst('breach', spatial.x, spatial.y, 0xef4444, 720, 96)
       } else if (event.type === 'summon-requested') {
         for (let index = 0; index < event.count; index += 1) {
           this.spawnWolfKingMinion()
@@ -898,28 +881,19 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       } else if (event.type === 'moon-howl') {
         this.emitAudio('boss-howl')
         this.bossHowlRemainingMs = WOLF_KING_HOWL_DURATION_MS
-        this.bossHowlElapsedMs = 0
-        this.bossHowlResolved = false
-        if (this.bossSpatial) {
-          const distance = Phaser.Math.Distance.Between(this.bossSpatial.x, this.bossSpatial.y, this.player.x, this.player.y)
-          this.bossHowlDirectionX = (this.player.x - this.bossSpatial.x) / Math.max(distance, 1)
-          this.bossHowlDirectionY = (this.player.y - this.bossSpatial.y) / Math.max(distance, 1)
+        this.bossHowlArea = {
+          center: { x: spatial.x, y: spatial.y },
+          safeGapAngle: Math.atan2(this.player.y - spatial.y, this.player.x - spatial.x),
         }
       } else if (event.type === 'charge-warning' || event.type === 'moon-shadow-assault-warning') {
-        if (this.bossSpatial) {
-          const distance = Phaser.Math.Distance.Between(this.bossSpatial.x, this.bossSpatial.y, this.player.x, this.player.y)
-          this.bossSpatial.chargeDirectionX = (this.player.x - this.bossSpatial.x) / Math.max(distance, 1)
-          this.bossSpatial.chargeDirectionY = (this.player.y - this.bossSpatial.y) / Math.max(distance, 1)
-        }
-        this.bossAttackAvoidanceWindowMs = this.boss?.attackRemainingMs ?? 900
-        this.bossAttackResolved = false
+        const kind = event.type === 'charge-warning' ? 'charge' : 'assault'
+        const angle = Math.atan2(this.player.y - spatial.y, this.player.x - spatial.x)
+        this.bossHeavyPass = planWolfKingHeavyPass(kind, spatial, angle, WORLD_SIZE)
         this.emitAudio('boss-charge-warning')
       } else if (event.type === 'charge-started' || event.type === 'moon-shadow-assault') {
         this.emitAudio('boss-charge-start')
-        this.bossImpactRemainingMs = 120
-        if (this.bossSpatial) {
-          this.spawnCombatBurst('dust', this.bossSpatial.x, this.bossSpatial.y, 0xfda4af, 240, 52)
-        }
+        this.triggerBossImpactFeedback()
+        this.spawnCombatBurst('dust', spatial.x, spatial.y, 0xfda4af, 240, 52)
         if (event.type === 'moon-shadow-assault') {
           for (let index = 0; index < 3; index += 1) {
             this.spawnWolfKingMinion()
@@ -930,66 +904,44 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       } else if (event.type === 'moon-shadow-assault-pass-resolved') {
         this.resolveBossHeavyPass(false)
       } else if (event.type === 'moon-shadow-assault-rebound-warning') {
-        if (this.bossSpatial) {
-          this.bossSpatial.chargeDirectionX *= -1
-          this.bossSpatial.chargeDirectionY *= -1
+        if (this.bossHeavyPass) {
+          this.bossHeavyPass = planWolfKingHeavyPass('assault', spatial, this.bossHeavyPass.angle + Math.PI, WORLD_SIZE)
         }
-        this.bossAttackAvoidanceWindowMs = this.boss?.attackRemainingMs ?? 360
-        this.bossAttackResolved = false
         this.emitAudio('boss-charge-warning')
       } else if (event.type === 'defeated') {
         this.emitAudio('boss-defeated')
-        if (this.bossSpatial) {
-          this.spawnCombatBurst('death', this.bossSpatial.x, this.bossSpatial.y, 0xc084fc, 520, 110)
-        }
+        this.spawnCombatBurst('death', spatial.x, spatial.y, 0xc084fc, 520, 110)
         this.finishRun('victory')
       }
     }
   }
 
   private resolveBossHeavyPass(openBreach: boolean) {
-    const boss = this.bossSpatial
-    const distance = boss
-      ? Phaser.Math.Distance.Between(boss.x, boss.y, this.player.x, this.player.y)
-      : Number.POSITIVE_INFINITY
-    const avoided = distance > (boss?.radius ?? 38) + 34
-    if (boss && !avoided) {
+    const spatial = this.bossSpatial
+    const pass = this.bossHeavyPass
+    if (!spatial || !pass || !this.boss) return
+
+    spatial.x = pass.landing.x
+    spatial.y = pass.landing.y
+    const avoided = !isWolfKingHeavyHit(pass, this.player)
+    const color = pass.kind === 'assault' ? 0xf472b6 : 0xfbbf24
+    this.spawnCombatBurst('dust', spatial.x, spatial.y, color, 240, WOLF_KING_HEAVY_HIT_RADIUS)
+    if (!avoided) {
       this.receivePlayerDamage(
-        this.player.health - (this.boss?.phase === 'enraged' ? 32 : 24),
-        'wolf-king-contact',
+        this.player.health - (this.boss.phase === 'enraged' ? 32 : 24),
+        pass.kind === 'assault' ? 'wolf-king-assault' : 'wolf-king-charge',
         true,
       )
     }
-    if (!openBreach || this.bossAttackResolved || !this.boss) {
-      return
-    }
+    if (!openBreach) return
+
+    this.bossHeavyPass = null
     const result = resolveWolfKingAttack(this.boss, avoided)
     this.boss = result.encounter
-    this.bossBreachRemainingMs = this.boss.breachRemainingMs
-    this.bossAttackResolved = true
     if (result.events.some((candidate) => candidate.type === 'breach-opened')) {
       this.emitAudio('boss-breach')
-      this.bossImpactRemainingMs = 120
-      if (this.bossSpatial) {
-        this.spawnCombatBurst('breach', this.bossSpatial.x, this.bossSpatial.y, 0xfef08a, 420, 78)
-      }
-    }
-  }
-
-  private resolveBossHowl() {
-    this.bossHowlResolved = true
-    const boss = this.bossSpatial
-    if (!boss) {
-      return
-    }
-    const distance = Phaser.Math.Distance.Between(boss.x, boss.y, this.player.x, this.player.y)
-    const playerAngle = Math.atan2(this.player.y - boss.y, this.player.x - boss.x)
-    const waveAngle = Math.atan2(this.bossHowlDirectionY, this.bossHowlDirectionX)
-    const angularDistance = Math.abs(Math.atan2(Math.sin(playerAngle - waveAngle), Math.cos(playerAngle - waveAngle)))
-    // A narrow mint-coloured sector is the safe gap; the rest of the
-    // expanding wave is a boss-heavy hit and bypasses ordinary protection.
-    if (isWolfKingHowlHit(distance, angularDistance)) {
-      this.receivePlayerDamage(this.player.health - WOLF_KING_HOWL_DAMAGE, 'moon-howl', true)
+      this.triggerBossImpactFeedback()
+      this.spawnCombatBurst('breach', spatial.x, spatial.y, 0xfef08a, 420, 78)
     }
   }
 
@@ -1078,27 +1030,24 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     const previousX = this.player.x
     const previousY = this.player.y
     const distance = PLAYER_SPEED * speedMultiplier * (stepMs / 1_000)
-    const moving = this.inputIntent.moveX !== 0 || this.inputIntent.moveY !== 0
+    const { moveX, moveY } = this.inputIntent
+    if (Math.abs(moveX) > 0.1) this.playerFacingX = moveX
+    this.player.x = Phaser.Math.Clamp(previousX + moveX * distance, 28, WORLD_SIZE - 28)
+    this.player.y = Phaser.Math.Clamp(previousY + moveY * distance, 28, WORLD_SIZE - 28)
+    const travelled = Phaser.Math.Distance.Between(previousX, previousY, this.player.x, this.player.y)
+    const moving = travelled > 0
     if (moving) {
-      this.playerFacingX = this.inputIntent.moveX
-      this.playerFacingY = this.inputIntent.moveY
-      this.playerMotionPhase += distance * 0.18
+      this.playerMotionPhase += travelled * 0.18
       const stepIndex = Math.floor(this.playerMotionPhase / Math.PI)
       if (stepIndex !== this.lastPlayerStepIndex) {
         this.lastPlayerStepIndex = stepIndex
         this.emitAudio('player-step')
       }
-    } else if (this.wasPlayerMoving) {
-      this.playerStopBounceRemainingMs = 180
-    }
-    this.wasPlayerMoving = moving
-    this.player.x = Phaser.Math.Clamp(this.player.x + this.inputIntent.moveX * distance, 28, WORLD_SIZE - 28)
-    this.player.y = Phaser.Math.Clamp(this.player.y + this.inputIntent.moveY * distance, 28, WORLD_SIZE - 28)
-    this.distanceTravelled += Phaser.Math.Distance.Between(previousX, previousY, this.player.x, this.player.y)
-    this.updateDiscoveredLandmarks()
-    if (this.inputIntent.moveX !== 0 || this.inputIntent.moveY !== 0) {
       this.completeOnboardingStep('move')
     }
+    this.wasPlayerMoving = moving
+    this.distanceTravelled += travelled
+    this.updateDiscoveredLandmarks()
   }
 
   private updateDiscoveredLandmarks() {
@@ -1110,13 +1059,12 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.terrainLayout.spiritNodes.forEach((node, index) => {
       if (Phaser.Math.Distance.Between(this.player.x, this.player.y, node.x, node.y) <= 260) {
         this.discoveredLandmarkIds.add(`spirit-node-${index}`)
-        this.spiritNodeLabels[index]?.setVisible(true)
       }
     })
   }
 
   private advanceBattlefieldEvents(stepMs: number) {
-    if (this.practiceMode) {
+    if (this.practiceMode || this.progress.phase !== 'growth') {
       return
     }
 
@@ -1173,7 +1121,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
     const node = this.terrainLayout.spiritNodes[this.lingquanEvent.nodeIndex]
     const insideFountain = node
-      ? Phaser.Math.Distance.Between(this.player.x, this.player.y, node.x, node.y) <= node.radius + 54
+      ? Phaser.Math.Distance.Between(this.player.x, this.player.y, node.x, node.y) <= node.radius + LINGQUAN_GUIDE_RADIUS_PADDING
       : false
     const fountainResult = advanceLingquanEvent(this.lingquanEvent, {
       deltaMs: stepMs,
@@ -1295,12 +1243,13 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         for (let i = 0; i < 40; i++) {
           const angle = this.randomBetween(0, Math.PI * 2)
           const dist = this.randomBetween(10, 90)
-          this.spirits.push({
-            x: Phaser.Math.Clamp(this.demonLair.x + Math.cos(angle) * dist, 40, WORLD_SIZE - 40),
-            y: Phaser.Math.Clamp(this.demonLair.y + Math.sin(angle) * dist, 40, WORLD_SIZE - 40),
-            value: 1,
-          })
+          const spirit = this.spiritPool.pop() ?? { x: 0, y: 0, value: 0 }
+          spirit.x = Phaser.Math.Clamp(this.demonLair.x + Math.cos(angle) * dist, 40, WORLD_SIZE - 40)
+          spirit.y = Phaser.Math.Clamp(this.demonLair.y + Math.sin(angle) * dist, 40, WORLD_SIZE - 40)
+          spirit.value = 1
+          this.spirits.push(spirit)
         }
+        this.spiritClustersDirty = true
         const deduction = applyArtifactBuildAction(this.build, {
           type: 'grant-deduction',
           count: result.bonusDeduction,
@@ -1379,11 +1328,11 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       }
 
       const distanceStep = enemy.speed * behavior.speedMultiplier * (stepMs / 1_000)
-      enemy.x = Phaser.Math.Clamp(enemy.x + directionX * distanceStep, 24, WORLD_SIZE - 24)
-      enemy.y = Phaser.Math.Clamp(enemy.y + directionY * distanceStep, 24, WORLD_SIZE - 24)
+      enemy.x = Phaser.Math.Clamp(enemy.x + directionX * distanceStep, ENEMY_WORLD_INSET, WORLD_SIZE - ENEMY_WORLD_INSET)
+      enemy.y = Phaser.Math.Clamp(enemy.y + directionY * distanceStep, ENEMY_WORLD_INSET, WORLD_SIZE - ENEMY_WORLD_INSET)
 
       const contactDistance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y)
-      if (behavior.contactEnabled && contactDistance < enemy.radius + 22) {
+      if (behavior.contactEnabled && contactDistance < enemy.radius + ENEMY_CONTACT_PADDING) {
         if (enemy.behavior.action === 'charge') {
           enemy.behavior = { ...enemy.behavior, chargeConnected: true }
         }
@@ -1396,10 +1345,10 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         if (!enemy.isElite) {
           return false
         }
-        return Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y) < enemy.radius + 22
+        return Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y) < enemy.radius + ENEMY_CONTACT_PADDING
       })
       this.receivePlayerDamage(
-        applyEnemyPressure(this.player.health, pressure, stepMs),
+        applyEnemyPressure(this.player.health, pressure),
         pressuredByElite ? 'elite-enemy' : 'ordinary-enemy',
       )
     }
@@ -1411,21 +1360,29 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       return
     }
     const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y)
-    this.enemyProjectiles.push({
-      x: enemy.x,
-      y: enemy.y,
-      velocityX: ((this.player.x - enemy.x) / Math.max(distance, 1)) * 92,
-      velocityY: ((this.player.y - enemy.y) / Math.max(distance, 1)) * 92,
-      remainingMs: 3_600,
-      damage: 8,
-      radius: 8,
-    })
+    const projectile = this.enemyProjectilePool.pop() ?? {
+      x: 0,
+      y: 0,
+      velocityX: 0,
+      velocityY: 0,
+      remainingMs: 0,
+      damage: 0,
+      radius: 0,
+    }
+    projectile.x = enemy.x
+    projectile.y = enemy.y
+    projectile.velocityX = ((this.player.x - enemy.x) / Math.max(distance, 1)) * 92
+    projectile.velocityY = ((this.player.y - enemy.y) / Math.max(distance, 1)) * 92
+    projectile.remainingMs = 3_600
+    projectile.damage = 8
+    projectile.radius = 8
+    this.enemyProjectiles.push(projectile)
     enemy.attackVisualRemainingMs = 260
     this.emitAudio('mist-shot')
   }
 
   private updateEnemyProjectiles(stepMs: number) {
-    const alive: EnemyProjectile[] = []
+    let activeCount = 0
     for (const projectile of this.enemyProjectiles) {
       projectile.x += projectile.velocityX * (stepMs / 1_000)
       projectile.y += projectile.velocityY * (stepMs / 1_000)
@@ -1437,14 +1394,18 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         this.player.y,
       ) <= projectile.radius + 18
       if (hitPlayer) {
-        this.receivePlayerDamage(this.player.health - projectile.damage, 'ordinary-enemy')
+        this.enemyProjectilePool.push(projectile)
+        this.receivePlayerDamage(this.player.health - projectile.damage, 'mist-projectile')
         continue
       }
       if (projectile.remainingMs > 0) {
-        alive.push(projectile)
+        this.enemyProjectiles[activeCount] = projectile
+        activeCount += 1
+      } else {
+        this.enemyProjectilePool.push(projectile)
       }
     }
-    this.enemyProjectiles = alive
+    this.enemyProjectiles.length = activeCount
   }
 
   private updateArtifactAttacks(stepMs: number) {
@@ -1452,14 +1413,17 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       this.arrayRotationRad += (stepMs / 1000) * 1.5
     }
 
-    const aliveThunder: ThunderEffect[] = []
+    let activeThunderCount = 0
     for (const effect of this.thunderEffects) {
       effect.remainingMs -= stepMs
       if (effect.remainingMs > 0) {
-        aliveThunder.push(effect)
+        this.thunderEffects[activeThunderCount] = effect
+        activeThunderCount += 1
+      } else {
+        this.thunderEffectPool.push(effect)
       }
     }
-    this.thunderEffects = aliveThunder
+    this.thunderEffects.length = activeThunderCount
 
     for (const slot of this.build.inventory.slots) {
       const stats = getArtifactStats(slot.id, slot.level)
@@ -1500,7 +1464,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
 
     const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, target.x, target.y)
-    this.projectiles.push({
+    this.projectiles.push(this.acquireProjectile({
       x: this.player.x,
       y: this.player.y,
       velocityX: ((target.x - this.player.x) / Math.max(distance, 1)) * 620,
@@ -1509,7 +1473,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       color: ARTIFACT_DEFINITIONS['qing-feng-jian-xia'].attackColor,
       damage: this.getArtifactDamage(stats.damage),
       artifactId: 'qing-feng-jian-xia',
-    })
+    }))
     this.emitAudio('sword-cast')
     this.completeOnboardingStep('auto-attack')
   }
@@ -1521,7 +1485,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
 
     const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, target.x, target.y)
-    this.projectiles.push({
+    this.projectiles.push(this.acquireProjectile({
       x: this.player.x,
       y: this.player.y,
       velocityX: ((target.x - this.player.x) / Math.max(distance, 1)) * 480,
@@ -1531,89 +1495,60 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       damage: this.getArtifactDamage(stats.damage),
       artifactId,
       aoeRadius: stats.aoeRadius,
-    })
+    }))
     this.emitAudio(artifactId === 'jiu-xiao-lei-zhen' ? 'sky-thunder-cast' : 'thunder-cast')
   }
 
   private pulseFourArray(stats: ArtifactStats, artifactId: ArtifactId = 'si-xiang-zhen-qi') {
     this.arrayPulseRemainingMs = 320
     this.emitAudio(artifactId === 'zhu-xie-jian-zhen' ? 'sword-array-cast' : 'array-pulse')
-    for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
-      const enemy = this.enemies[index]
-      if (!enemy) {
-        continue
-      }
-
-      const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y)
-      if (distance <= stats.aoeRadius + enemy.radius) {
-        this.damageEnemy(index, this.getArtifactDamage(stats.damage))
-      }
-    }
-
-    const boss = this.getActiveBossTarget()
-    if (boss && this.isWithinTarget(boss, this.player.x, this.player.y, stats.aoeRadius)) {
-      this.damageBoss(this.getArtifactDamage(stats.damage))
-    }
-
-    this.checkDemonLairHit(
-      this.player.x,
-      this.player.y,
-      stats.aoeRadius,
-      this.getArtifactDamage(stats.damage),
-    )
+    this.enemySpatialGrid.rebuild(this.enemies)
+    this.damageArea(this.player.x, this.player.y, this.getArtifactDamage(stats.damage), stats.aoeRadius)
   }
 
-  private fireWindBlades(stats: ArtifactStats, artifactId: ArtifactId = 'fu-yao-yu-yi') {
-    const directionCount = artifactId === 'liu-guang-jian-yi' ? 6 : 4
-    const directions = Array.from({ length: directionCount }, (_, index) => {
-      const angle = (index * Math.PI * 2) / directionCount
-      return { x: Math.cos(angle), y: Math.sin(angle) }
-    })
-
-    for (const dir of directions) {
-      this.projectiles.push({
+  private fireWindBlades(stats: ArtifactStats, artifactId: 'fu-yao-yu-yi' | 'liu-guang-jian-yi') {
+    const swordWings = artifactId === 'liu-guang-jian-yi'
+    const directionCount = swordWings ? 6 : 4
+    const target = swordWings ? this.findNearestCombatTarget() : undefined
+    const bearing = target ? Math.atan2(target.y - this.player.y, target.x - this.player.x) : 0
+    const damage = this.getArtifactDamage(stats.damage)
+    for (let index = 0; index < directionCount; index += 1) {
+      const angle = bearing + (index * Math.PI * 2) / directionCount
+      this.projectiles.push(this.acquireProjectile({
         x: this.player.x,
         y: this.player.y,
-        velocityX: dir.x * 520,
-        velocityY: dir.y * 520,
+        velocityX: Math.cos(angle) * 520,
+        velocityY: Math.sin(angle) * 520,
         remainingMs: 450,
         color: ARTIFACT_DEFINITIONS[artifactId].attackColor,
-        damage: this.getArtifactDamage(stats.damage),
+        damage,
         artifactId,
-      })
+        hitTargets: swordWings ? [] : undefined,
+      }))
     }
     this.emitAudio(artifactId === 'liu-guang-jian-yi' ? 'light-wing-cast' : 'wind-cast')
   }
 
   private findNearestCombatTarget(): CombatTarget | undefined {
-    const worldView = this.cameras.main.worldView
-    const targetingView = {
-      x: worldView.x,
-      y: worldView.y,
-      width: worldView.width,
-      height: worldView.height,
-    }
-    const targets: CombatTarget[] = this.enemies.filter((enemy) =>
-      isInsideTargetingEnvelope(enemy, targetingView),
-    )
-    const boss = this.getActiveBossTarget()
-    if (boss && isInsideTargetingEnvelope(boss, targetingView)) {
-      targets.push(boss)
-    }
-    const lair = this.getActiveDemonLairTarget()
-    if (lair && isInsideTargetingEnvelope(lair, targetingView)) {
-      targets.push(lair)
-    }
+    const { worldView } = this.cameras.main
+    let nearest: CombatTarget | undefined
+    let bestDistanceSquared = Infinity
 
-    return targets.reduce<CombatTarget | undefined>((nearest, enemy) => {
-      if (!nearest) {
-        return enemy
+    const consider = (target: CombatTarget | undefined) => {
+      if (!target || !isInsideTargetingEnvelope(target, worldView)) return
+      const dx = target.x - this.player.x
+      const dy = target.y - this.player.y
+      const distanceSquared = dx * dx + dy * dy
+      if (distanceSquared < bestDistanceSquared) {
+        nearest = target
+        bestDistanceSquared = distanceSquared
       }
+    }
 
-      const nearestDistance = Phaser.Math.Distance.Between(nearest.x, nearest.y, this.player.x, this.player.y)
-      const currentDistance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y)
-      return currentDistance < nearestDistance ? enemy : nearest
-    }, undefined)
+    for (const enemy of this.enemies) consider(enemy)
+    consider(this.getActiveBossTarget())
+    consider(this.getActiveDemonLairTarget())
+    return nearest
   }
 
   private getActiveBossTarget(): BossSpatialState | undefined {
@@ -1637,7 +1572,10 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private isWithinTarget(target: CombatTarget, x: number, y: number, extraRadius: number): boolean {
-    return Phaser.Math.Distance.Between(x, y, target.x, target.y) <= target.radius + extraRadius
+    const dx = x - target.x
+    const dy = y - target.y
+    const radius = target.radius + extraRadius
+    return dx * dx + dy * dy <= radius * radius
   }
 
   private damageBoss(damage: number) {
@@ -1648,7 +1586,6 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     const result = damageWolfKing(this.boss, damage)
     this.boss = result.encounter
     this.bossReachedEnraged = this.bossReachedEnraged || this.boss.phase === 'enraged'
-    this.bossBreachRemainingMs = this.boss.breachRemainingMs
     this.handleWolfKingEvents(result.events)
   }
 
@@ -1666,15 +1603,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       { nextHealth, kind: damageKind },
     )
     if (result.blockedByShield) {
-      if (damageKind === 'boss-heavy' && !this.shieldBlockedFeedback) {
-        this.shieldBlockedFeedback = true
-        this.spellImpactPulseRemainingMs = 260
+      if (this.shieldBlockFeedback === null || (damageKind === 'boss-heavy' && this.shieldBlockFeedback === 'ordinary')) {
+        this.shieldBlockFeedback = damageKind
+        this.spellBlockVisualRemainingMs = SPELL_BLOCK_VISUAL_MS
         this.emitAudio('spell-blocked')
       }
       return
     }
     if (result.blockedByProtection) {
-      this.spellImpactPulseRemainingMs = 180
       this.emitAudio('hit-protected')
       return
     }
@@ -1685,8 +1621,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
     this.finalDamageSource = source
     this.player.health = resolvedHealth
-    this.playerHitFlashMs = 180
-    this.playerHitSparkMs = 220
+    this.playerHitFlashMs = PLAYER_HIT_FLASH_MS
+    this.playerHitSparkMs = PLAYER_HIT_FEEDBACK_MS
     this.hitProtectionRemainingMs = result.nextState.hitProtectionRemainingMs
     this.emitAudio('player-hurt')
     if (previousHealth > this.player.maxHealth * 0.3 && this.player.health <= this.player.maxHealth * 0.3) {
@@ -1695,70 +1631,117 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private updateProjectiles(stepMs: number) {
-    const alive: Projectile[] = []
+    if (!this.projectiles.length) return
+
+    this.enemySpatialGrid.rebuild(this.enemies)
+    let activeCount = 0
     for (const projectile of this.projectiles) {
       projectile.x += projectile.velocityX * (stepMs / 1_000)
       projectile.y += projectile.velocityY * (stepMs / 1_000)
       projectile.remainingMs -= stepMs
 
       if (projectile.aoeRadius && projectile.aoeRadius > 0) {
-        const hitIndex = this.enemies.findIndex(
-          (enemy) => Phaser.Math.Distance.Between(projectile.x, projectile.y, enemy.x, enemy.y) < enemy.radius + 12,
-        )
+        const hitEnemy = this.enemySpatialGrid.queryCircle(projectile.x, projectile.y, 12).length > 0
         const boss = this.getActiveBossTarget()
         const hitBoss = boss ? this.isWithinTarget(boss, projectile.x, projectile.y, 12) : false
         const lair = this.getActiveDemonLairTarget()
         const hitLair = lair ? this.isWithinTarget(lair, projectile.x, projectile.y, 12) : false
-        if (hitIndex >= 0 || hitBoss || hitLair || projectile.remainingMs <= 0) {
+        if (hitEnemy || hitBoss || hitLair || projectile.remainingMs <= 0) {
           this.explodeThunder(projectile.x, projectile.y, projectile.damage, projectile.aoeRadius, projectile.artifactId)
+          this.releaseProjectile(projectile)
           continue
         }
-      } else {
-        const hitIndex = this.enemies.findIndex(
-          (enemy) => Phaser.Math.Distance.Between(projectile.x, projectile.y, enemy.x, enemy.y) < enemy.radius + 8,
-        )
-        const boss = this.getActiveBossTarget()
-        const hitBoss = boss ? this.isWithinTarget(boss, projectile.x, projectile.y, 8) : false
-        const lair = this.getActiveDemonLairTarget()
-        const hitLair = lair ? this.isWithinTarget(lair, projectile.x, projectile.y, 8) : false
-        if (hitIndex >= 0) {
-          const enemy = this.enemies[hitIndex]
-          if (!enemy) {
-            continue
-          }
-
-          this.damageEnemy(hitIndex, projectile.damage, projectile.x, projectile.y)
-          continue
-        }
-        if (hitBoss) {
-          this.damageBoss(projectile.damage)
-          continue
-        }
-        if (hitLair) {
-          this.checkDemonLairHit(projectile.x, projectile.y, 8, projectile.damage)
-          continue
-        }
-      }
-
-      if (projectile.remainingMs > 0) {
-        alive.push(projectile)
-      }
-    }
-    this.projectiles = alive
-  }
-
-  private explodeThunder(x: number, y: number, damage: number, radius: number, artifactId: ArtifactId) {
-    this.thunderEffects.push({ x, y, radius, remainingMs: 250, artifactId })
-
-    for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
-      const enemy = this.enemies[index]
-      if (!enemy) {
+      } else if (this.resolveDirectProjectileHits(projectile)) {
+        this.releaseProjectile(projectile)
         continue
       }
 
-      if (Phaser.Math.Distance.Between(x, y, enemy.x, enemy.y) <= radius + enemy.radius) {
-        this.damageEnemy(index, damage, x, y)
+      if (projectile.remainingMs > 0) {
+        this.projectiles[activeCount] = projectile
+        activeCount += 1
+      } else {
+        this.releaseProjectile(projectile)
       }
+    }
+    this.projectiles.length = activeCount
+  }
+
+  private resolveDirectProjectileHits(projectile: Projectile): boolean {
+    const hitLimit = projectile.hitTargets ? SWORD_WING_TARGET_LIMIT : 1
+    const previousHits = projectile.hitTargets?.length ?? 0
+    for (let hit = previousHits; hit < hitLimit; hit += 1) {
+      if (!this.hitDirectProjectileTarget(projectile)) {
+        return false
+      }
+    }
+    return true
+  }
+
+  private hitDirectProjectileTarget({ x, y, damage, hitTargets }: Projectile): boolean {
+    const enemy = this.enemySpatialGrid.queryCircle(x, y, 8).find((candidate) => !hitTargets?.includes(candidate))
+    if (enemy) {
+      hitTargets?.push(enemy)
+      this.damageEnemy(enemy, damage, x, y)
+      return true
+    }
+
+    const boss = this.getActiveBossTarget()
+    if (boss && this.isWithinTarget(boss, x, y, 8) && !hitTargets?.includes('boss')) {
+      hitTargets?.push('boss')
+      this.damageBoss(damage)
+      return true
+    }
+
+    const lair = this.getActiveDemonLairTarget()
+    if (lair && this.isWithinTarget(lair, x, y, 8) && !hitTargets?.includes('lair')) {
+      hitTargets?.push('lair')
+      this.checkDemonLairHit(x, y, 8, damage)
+      return true
+    }
+    return false
+  }
+
+  private acquireProjectile(values: Projectile): Projectile {
+    const projectile = this.projectilePool.pop() ?? {
+      x: 0,
+      y: 0,
+      velocityX: 0,
+      velocityY: 0,
+      remainingMs: 0,
+      color: 0,
+      damage: 0,
+      artifactId: 'qing-feng-jian-xia' as ArtifactId,
+    }
+    Object.assign(projectile, values)
+    projectile.aoeRadius = values.aoeRadius
+    projectile.hitTargets = values.hitTargets
+    return projectile
+  }
+
+  private releaseProjectile(projectile: Projectile) {
+    if (projectile.hitTargets) {
+      projectile.hitTargets.length = 0
+      projectile.hitTargets = undefined
+    }
+    this.projectilePool.push(projectile)
+  }
+
+  private explodeThunder(x: number, y: number, damage: number, radius: number, artifactId: ArtifactId) {
+    const effect = this.thunderEffectPool.pop() ?? { x: 0, y: 0, radius: 0, remainingMs: 0, artifactId }
+    effect.x = x
+    effect.y = y
+    effect.radius = radius
+    effect.remainingMs = 250
+    effect.artifactId = artifactId
+    this.thunderEffects.push(effect)
+
+    this.damageArea(x, y, damage, radius)
+  }
+
+  private damageArea(x: number, y: number, damage: number, radius: number) {
+    const hits = this.enemySpatialGrid.queryCircle(x, y, radius)
+    for (let index = hits.length - 1; index >= 0; index -= 1) {
+      this.damageEnemy(hits[index]!, damage, x, y)
     }
 
     const boss = this.getActiveBossTarget()
@@ -1769,36 +1752,71 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.checkDemonLairHit(x, y, radius, damage)
   }
 
-  private collectSpirits(stepMs: number) {
-    const remaining: Spirit[] = []
-    const bossTransition = this.boss?.phase === 'arrival'
+  private collectSpirits(stepMs: number, recallAll = false): number {
+    let activeCount = 0
+    const pickupRadius = 110 * (this.pickupRadiusBoostRemainingMs > 0 ? this.lingquanEvent.pickupRadiusMultiplier : 1)
+    let experience = 0
     for (const spirit of this.spirits) {
       let distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, spirit.x, spirit.y)
-      const pickupRadius = 110 * (this.pickupRadiusBoostRemainingMs > 0 ? this.lingquanEvent.pickupRadiusMultiplier : 1)
-      if (bossTransition || distance < pickupRadius) {
-        const travelDistance = bossTransition
-          ? Math.min(distance, 1_600 * (stepMs / 1_000))
-          : Math.min(distance, stepMs * 0.32)
+      if (recallAll || distance < pickupRadius) {
+        const travelDistance = Math.min(distance, stepMs * (recallAll ? 1.6 : 0.32))
+        if (travelDistance > 0) this.spiritClustersDirty = true
         spirit.x += ((this.player.x - spirit.x) / Math.max(distance, 1)) * travelDistance
         spirit.y += ((this.player.y - spirit.y) / Math.max(distance, 1)) * travelDistance
         distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, spirit.x, spirit.y)
       }
 
       if (distance < 24) {
-        this.emitAudio('spirit-collected')
-        const result = grantExperience(this.progress, spirit.value)
-        this.progress = result.progress
-        this.completeOnboardingStep('collect-spirit')
-        if (result.levelsGained > 0) {
-          this.completeOnboardingStep('level-up')
-          this.handleLevelUpGained(result.levelsGained)
-        }
-        continue
+        experience += spirit.value
+        this.spiritPool.push(spirit)
+        this.spiritClustersDirty = true
+      } else {
+        this.spirits[activeCount] = spirit
+        activeCount += 1
       }
-
-      remaining.push(spirit)
     }
-    this.spirits = remaining
+    this.spirits.length = activeCount
+    if (experience > 0) {
+      this.emitAudio('spirit-collected')
+    }
+    return experience
+  }
+
+  private rebuildSpiritClusters() {
+    if (!this.spiritClustersDirty) {
+      return
+    }
+
+    this.spiritClusters.length = 0
+    for (const spirit of this.spirits) {
+      const cluster = this.spiritClusters.find((candidate) =>
+        Phaser.Math.Distance.Between(candidate.x, candidate.y, spirit.x, spirit.y) <= 56,
+      )
+      if (cluster) {
+        const total = cluster.value + spirit.value
+        cluster.x = (cluster.x * cluster.value + spirit.x * spirit.value) / total
+        cluster.y = (cluster.y * cluster.value + spirit.y * spirit.value) / total
+        cluster.value = total
+        cluster.count += 1
+      } else {
+        this.spiritClusters.push({ x: spirit.x, y: spirit.y, value: spirit.value, count: 1 })
+      }
+    }
+    this.spiritClustersDirty = false
+  }
+
+  private grantCollectedExperience(experience: number) {
+    if (experience <= 0) {
+      return
+    }
+
+    const result = grantExperience(this.progress, experience)
+    this.progress = result.progress
+    this.completeOnboardingStep('collect-spirit')
+    if (result.levelsGained > 0) {
+      this.completeOnboardingStep('level-up')
+      this.handleLevelUpGained(result.levelsGained)
+    }
   }
 
   private handleLevelUpGained(levels: number) {
@@ -1817,6 +1835,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.cameras.main.centerOn(this.player.x, this.player.y)
   }
 
+  private triggerBossImpactFeedback() {
+    this.bossImpactRemainingMs = BOSS_IMPACT_DURATION_MS
+    if (this.reducedMotion || !this.cameras?.main) {
+      return
+    }
+    this.cameras.main.shake(BOSS_IMPACT_DURATION_MS, BOSS_CAMERA_SHAKE_INTENSITY, true)
+  }
+
   private castProtectiveSpell() {
     if (this.spellCooldownMs > 0) {
       return
@@ -1824,15 +1850,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
     this.spellCooldownMs = SPELL_COOLDOWN_MS
     this.shieldRemainingMs = SPELL_SHIELD_DURATION_MS
-    this.shieldBlockedFeedback = false
-    this.spellCastVisualRemainingMs = 520
-    this.playerCastPoseMs = 520
-    this.spellImpactPulseRemainingMs = 360
+    this.shieldBlockFeedback = null
+    this.spellCastVisualRemainingMs = SPELL_CAST_VISUAL_MS
+    this.spellCastOrigin = { x: this.player.x, y: this.player.y }
     this.emitAudio('spell-cast')
     this.completeOnboardingStep('cast-spell')
     for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
       const enemy = this.enemies[index]
-      if (!enemy || Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y) > 170) {
+      if (!enemy || Phaser.Math.Distance.Between(this.player.x, this.player.y, enemy.x, enemy.y) > PROTECTIVE_SPELL_KNOCKBACK_RADIUS) {
         continue
       }
 
@@ -1844,14 +1869,10 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
   }
 
-  private defeatEnemy(index: number) {
-    const enemy = this.enemies[index]
-    if (!enemy) {
-      return
-    }
-
+  private defeatEnemy(enemy: Enemy) {
+    this.enemySpatialGrid.remove(enemy)
     this.releaseEnemySprite(enemy.sprite)
-    this.enemies.splice(index, 1)
+    this.enemies.splice(this.enemies.indexOf(enemy), 1)
     this.defeatedEnemies += 1
     if (enemy.isElite) {
       this.defeatedElites += 1
@@ -1865,19 +1886,19 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
     this.emitAudio('enemy-defeated')
     this.spawnCombatBurst('death', enemy.x, enemy.y, enemy.color, 260, enemy.radius * 1.8)
-    this.spirits.push({ x: enemy.x, y: enemy.y, value: enemy.isElite ? 8 : 1 })
+    const spirit = this.spiritPool.pop() ?? { x: 0, y: 0, value: 0 }
+    spirit.x = enemy.x
+    spirit.y = enemy.y
+    spirit.value = enemy.isElite ? 8 : 1
+    this.spirits.push(spirit)
+    this.spiritClustersDirty = true
   }
 
   private getArtifactDamage(baseDamage: number): number {
     return Math.max(1, Math.round(baseDamage * this.build.modifiers.damageMultiplier))
   }
 
-  private damageEnemy(index: number, damage: number, impactX = this.player.x, impactY = this.player.y) {
-    const enemy = this.enemies[index]
-    if (!enemy) {
-      return
-    }
-
+  private damageEnemy(enemy: Enemy, damage: number, impactX: number, impactY: number) {
     enemy.health = resolveDamage(enemy.health, Math.round(damage * enemy.vulnerableMultiplier))
     enemy.hitFlashMs = this.reducedMotion ? 0 : 80
     this.spawnCombatBurst('hit', enemy.x, enemy.y, enemy.color, 120, enemy.radius + 8)
@@ -1890,7 +1911,9 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     enemy.x = Phaser.Math.Clamp(enemy.x + (enemy.x - impactX) / Math.max(distance, 1) * knockback, 24, WORLD_SIZE - 24)
     enemy.y = Phaser.Math.Clamp(enemy.y + (enemy.y - impactY) / Math.max(distance, 1) * knockback, 24, WORLD_SIZE - 24)
     if (enemy.health <= 0) {
-      this.defeatEnemy(index)
+      this.defeatEnemy(enemy)
+    } else {
+      this.enemySpatialGrid.relocate(enemy)
     }
   }
 
@@ -1974,7 +1997,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
             ? 30
             : 10
     const texture = id === 'xiaoyue-wolf-king-moon-shadow'
-      ? { textureKey: 'qingshi-combat-actors', frame }
+      ? { textureKey: 'qingshi-wolves', frame }
       : resolveCommonActorAtlas(frame)
     const sprite = this.enemySpritePool.pop() ?? this.add.image(x, y, texture.textureKey, texture.frame)
     return sprite
@@ -1994,28 +2017,6 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private updateHudText() {
-    let stageStatus = getDemonWaveStage(this.progress.elapsedMs).label
-    if (this.boss) {
-      stageStatus = `${
-        {
-          arrival: '啸月狼王降临',
-          combat: '啸月狼王决战',
-          enraged: '啸月狼王 · 狂月',
-          defeated: '啸月狼王已伏',
-        }[this.boss.phase]
-      } ${Math.ceil(this.boss.health)}/${this.boss.maxHealth}`
-    } else if (this.demonLair.phase === 'travel') {
-      stageStatus = `🔥 妖巢暴动 · 前往 ${Math.ceil(this.demonLair.travelRemainingMs / 1000)}s`
-    } else if (this.demonLair.phase === 'battle' || this.demonLair.phase === 'destroyed') {
-      stageStatus = this.demonLair.destroyed
-        ? `🔥 妖巢已毁 · 击败守巢精英 ${Math.ceil(this.demonLair.battleRemainingMs / 1000)}s`
-        : `🔥 妖巢暴动 ${Math.ceil(this.demonLair.health)}/${this.demonLair.maxHealth} · ${Math.ceil(this.demonLair.battleRemainingMs / 1000)}s`
-    } else if (this.lingquanEvent.phase === 'available' || this.lingquanEvent.phase === 'guiding') {
-      stageStatus = this.lingquanEvent.phase === 'guiding'
-        ? `💧 灵泉引导 ${Math.round(this.lingquanEvent.guideProgressMs / this.lingquanEvent.guideDurationMs * 100)}%`
-        : `💧 灵泉涌现 · 前往 ${Math.ceil(this.lingquanEvent.travelRemainingMs / 1000)}s`
-    }
-
     const elites = this.enemies.filter((enemy) => enemy.isElite)
     const weakestEliteHealthPercent = elites.length === 0
       ? null
@@ -2067,7 +2068,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         enemyCount: this.enemies.length,
         eliteCount: elites.length,
         weakestEliteHealthPercent,
-        stageLabel: stageStatus,
+        stageLabel: getDemonWaveStage(this.progress.elapsedMs).label,
         spellCooldownMs: this.spellCooldownMs,
         spellShieldRemainingMs: this.shieldRemainingMs,
         hitProtectionRemainingMs: this.hitProtectionRemainingMs,
@@ -2088,6 +2089,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
           name: ARTIFACT_DEFINITIONS[slot.id].name,
           level: slot.level,
         })),
+        radar: this.resolveRadarMarkers(elites),
       },
     })
   }
@@ -2102,32 +2104,27 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         health: this.player.health,
         maxHealth: this.player.maxHealth,
         facingX: this.playerFacingX,
-        facingY: this.playerFacingY,
-        isMoving: this.inputIntent.moveX !== 0 || this.inputIntent.moveY !== 0,
+        isMoving: this.wasPlayerMoving,
         hitFlashMs: this.playerHitFlashMs,
         hitSparkMs: this.playerHitSparkMs,
-        castPoseMs: this.playerCastPoseMs,
-        downed: this.playerDowned,
-        stopBounceRemainingMs: this.playerStopBounceRemainingMs,
-        shieldRemainingMs: this.shieldRemainingMs,
+        castPoseMs: this.spellCastVisualRemainingMs,
+        downedElapsedMs: this.playerDowned ? this.endingPresentationElapsedMs : null,
         motionPhase: this.playerMotionPhase,
       },
       enemies: this.enemies.map((enemy) => {
-        const facingX = enemy.behavior.action === 'charge'
-          ? enemy.chargeDirectionX
-          : this.player.x - enemy.x
-        const distance = Phaser.Math.Distance.Between(enemy.x, enemy.y, this.player.x, this.player.y)
-        const directionX = enemy.behavior.action === 'charge'
-          ? enemy.chargeDirectionX
-          : facingX / Math.max(Math.abs(facingX), 1)
-        const directionY = enemy.behavior.action === 'charge'
-          ? enemy.chargeDirectionY
-          : (this.player.y - enemy.y) / Math.max(distance, 1)
+        const windup = enemy.behavior.action === 'windup'
+        const lockedAim = windup || enemy.behavior.action === 'charge'
+        const dx = this.player.x - enemy.x
+        const dy = this.player.y - enemy.y
+        const distance = Math.max(Math.hypot(dx, dy), 1)
+        const directionX = lockedAim ? enemy.chargeDirectionX : dx / distance
+        const directionY = lockedAim ? enemy.chargeDirectionY : dy / distance
         return {
           x: enemy.x,
           y: enemy.y,
           directionX,
           directionY,
+          chargeReach: windup ? enemyChargeReach(enemy.role, enemy.speed) : 0,
           radius: enemy.radius,
           health: enemy.health,
           maxHealth: enemy.maxHealth,
@@ -2140,7 +2137,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
             actionRemainingMs: enemy.behavior.actionRemainingMs,
             recoveryIsVulnerable: enemy.behavior.recoveryIsVulnerable,
             hitFlashMs: enemy.hitFlashMs,
-            facingX,
+            facingX: directionX,
             attackVisualRemainingMs: enemy.attackVisualRemainingMs,
           },
         }
@@ -2150,19 +2147,13 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
             x: this.bossSpatial.x,
             y: this.bossSpatial.y,
             radius: this.bossSpatial.radius,
-            health: this.boss.health,
-            maxHealth: this.boss.maxHealth,
-            chargeDirectionX: this.bossSpatial.chargeDirectionX,
-            chargeDirectionY: this.bossSpatial.chargeDirectionY,
-            howlDirectionX: this.bossHowlDirectionX,
-            howlDirectionY: this.bossHowlDirectionY,
-            howlProgress: this.bossHowlElapsedMs / WOLF_KING_HOWL_DURATION_MS,
+            heavyPass: this.bossHeavyPass,
+            howl: this.bossHowlArea ? { area: this.bossHowlArea, remainingMs: this.bossHowlRemainingMs } : null,
             input: {
               phase: this.boss.phase,
               attack: this.boss.attack,
               introRemainingMs: this.boss.introRemainingMs,
-              howlRemainingMs: this.bossHowlRemainingMs,
-              breachRemainingMs: this.bossBreachRemainingMs,
+              breachRemainingMs: this.boss.breachRemainingMs,
               impactRemainingMs: this.bossImpactRemainingMs,
             },
           }
@@ -2211,160 +2202,82 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       spell: {
         shieldRemainingMs: this.shieldRemainingMs,
         castVisualRemainingMs: this.spellCastVisualRemainingMs,
-        impactPulseRemainingMs: this.spellImpactPulseRemainingMs,
-        endVisualRemainingMs: this.spellEndVisualRemainingMs,
+        blockVisualRemainingMs: this.spellBlockVisualRemainingMs,
+        releaseVisualRemainingMs: this.spellReleaseVisualRemainingMs,
+        castOrigin: this.spellCastOrigin,
       },
       bursts: this.combatBursts,
     })
   }
 
   public present(frame: CombatPresentationFrame) {
-    this.renderCombatBursts(frame.feedback, frame.reducedMotion, frame.elapsedMs)
-    this.renderArtifactFields(frame.artifactFields, frame.reducedMotion)
+    this.renderCombatBursts(
+      frame.feedback.filter((burst) => this.isWithinRenderView(burst.x, burst.y, burst.radius + 16)),
+      frame.reducedMotion,
+      frame.elapsedMs,
+    )
+    this.renderArtifactFields(
+      frame.artifactFields.filter((field) => this.isWithinRenderView(field.x, field.y, field.radius + 24)),
+      frame.reducedMotion,
+    )
 
-    for (const [index, projectile] of frame.projectiles.entries()) {
+    const visibleProjectiles = frame.projectiles.filter((projectile) =>
+      this.isWithinRenderView(projectile.x, projectile.y, 36),
+    )
+    for (const [index, projectile] of visibleProjectiles.entries()) {
       this.renderArtifactProjectile(projectile, index)
     }
-    for (let index = frame.projectiles.length; index < this.artifactProjectileSprites.length; index += 1) {
+    for (let index = visibleProjectiles.length; index < this.artifactProjectileSprites.length; index += 1) {
       this.artifactProjectileSprites[index]?.setVisible(false)
     }
-    this.renderEnemyProjectiles(frame.enemyProjectiles)
+    renderProjectileLayerEnemyProjectiles(
+      this.graphics as ProjectileGraphics,
+      frame.enemyProjectiles.filter((projectile) => this.isWithinRenderView(projectile.x, projectile.y, projectile.radius + 12)),
+    )
 
     for (const [index, enemy] of frame.enemies.entries()) {
-      this.renderEnemyPresentation(enemy, index, frame.reducedMotion)
+      if (this.isWithinRenderView(enemy.x, enemy.y, enemy.radius * 6)) {
+        this.renderEnemyPresentation(enemy, index, frame.reducedMotion)
+      } else {
+        this.enemies[index]?.sprite.setVisible(false)
+      }
     }
 
-    if (frame.boss) {
-      this.renderBossPresentation(frame.boss)
+    if (frame.boss && this.bossSpatial) {
+      renderWolfKing(this.graphics, this.bossSpatial.sprite, frame.boss, frame.reducedMotion)
+    } else if (this.boss?.phase === 'defeated' && this.bossSpatial) {
+      this.bossSpatial.sprite.setAlpha(Math.max(0, 1 - this.endingPresentationElapsedMs / 380))
     }
 
-    this.renderSpellPresentation(frame.spell, frame.player, frame.reducedMotion)
-    this.renderPlayerPresentation(frame.player)
+    this.renderPlayer(frame.player, frame.spell, frame.reducedMotion)
+  }
+
+  private isWithinRenderView(x: number, y: number, padding: number) {
+    const view = this.cameras.main.worldView
+    return x >= view.x - padding
+      && x <= view.right + padding
+      && y >= view.y - padding
+      && y <= view.bottom + padding
   }
 
   private renderBattlefield() {
     this.graphics.clear()
-    this.graphics.fillStyle(0x07130d, 0.24).fillRect(0, 0, WORLD_SIZE, WORLD_SIZE)
-    this.graphics.lineStyle(2, 0x496454, 0.55).strokeRect(16, 16, WORLD_SIZE - 32, WORLD_SIZE - 32)
-    this.graphics.lineStyle(34, 0x3e4d34, 0.7).lineBetween(130, 1860, 1870, 250)
-    this.graphics.fillStyle(0x4a4435, 0.13).fillRoundedRect(
-      ABANDONED_VILLAGE.x,
-      ABANDONED_VILLAGE.y,
-      ABANDONED_VILLAGE.width,
-      ABANDONED_VILLAGE.height,
-      18,
-    )
-    for (const hut of [
-      { x: 1208, y: 1092, width: 50, height: 34 },
-      { x: 1324, y: 1118, width: 58, height: 38 },
-      { x: 1258, y: 1182, width: 54, height: 36 },
-    ]) {
-      this.graphics.fillStyle(0x332c24, 0.88).fillRect(hut.x, hut.y, hut.width, hut.height)
-      this.graphics.fillStyle(0x70543d, 0.92).fillTriangle(
-        hut.x - 7,
-        hut.y + 3,
-        hut.x + hut.width / 2,
-        hut.y - 18,
-        hut.x + hut.width + 7,
-        hut.y + 3,
-      )
-      this.graphics.fillStyle(0xc49a63, 0.5).fillRect(hut.x + hut.width * 0.42, hut.y + 16, 9, 18)
-    }
-
-    // Render randomized terrain groves
-    for (const grove of this.terrainLayout.groves) {
-      this.graphics.fillStyle(0x325b42, 0.92).fillCircle(grove.x, grove.y, grove.radius)
-      this.graphics.lineStyle(3, 0x5d8a56, 0.7).strokeCircle(grove.x, grove.y, grove.radius)
-    }
-
-    // A dormant 灵脉节点 is a physical stone altar.  Only the activated
-    // 灵泉涌现 gains a rounded cyan guide area and progress ring.
-    for (const [index, node] of this.terrainLayout.spiritNodes.entries()) {
-      const fountainActive = this.lingquanEvent.nodeIndex === index
-        && (this.lingquanEvent.phase === 'available' || this.lingquanEvent.phase === 'guiding')
-      const nodeLabel = this.spiritNodeLabels[index]
-      nodeLabel?.setText(fountainActive ? '灵泉涌现 · 引导' : '灵脉石坛')
-      nodeLabel?.setVisible(fountainActive || this.discoveredLandmarkIds.has(`spirit-node-${index}`))
-      this.graphics.fillStyle(fountainActive ? 0x164e63 : 0x3f3f46, 0.95).fillRoundedRect(
-        node.x - 20,
-        node.y - 15,
-        40,
-        30,
-        7,
-      )
-      this.graphics.fillStyle(fountainActive ? 0x67e8f9 : 0x78716c, 0.9).fillTriangle(
-        node.x - 13,
-        node.y - 15,
-        node.x,
-        node.y - 27,
-        node.x + 13,
-        node.y - 15,
-      )
-      this.graphics.lineStyle(2, fountainActive ? 0x67e8f9 : 0xa8a29e, 0.85).strokeRoundedRect(
-        node.x - 20,
-        node.y - 15,
-        40,
-        30,
-        7,
-      )
-      if (fountainActive) {
-        const pulse = this.reducedMotion ? 0.55 : 0.4 + Math.sin(this.presentationElapsedMs / 220) * 0.2
-        this.graphics.fillStyle(0x22d3ee, 0.1 + pulse * 0.12).fillCircle(node.x, node.y, node.radius + 24)
-        this.graphics.lineStyle(3, 0x67e8f9, 0.8).strokeCircle(node.x, node.y, node.radius + 24)
-        this.graphics.lineStyle(3, 0xa7f3d0, 0.95).arc(
-          node.x,
-          node.y,
-          node.radius + 17,
-          -Math.PI / 2,
-          -Math.PI / 2 + Math.PI * 2 * (this.lingquanEvent.guideProgressMs / this.lingquanEvent.guideDurationMs),
-        )
-      }
-    }
-
-    // Render the hostile 妖巢 as an entity with a sharp silhouette, not a
-    // generic red interaction circle.
-    if (this.demonLair.phase === 'travel' || this.demonLair.phase === 'battle' || this.demonLair.phase === 'destroyed') {
-      const pulse = this.reducedMotion ? 0.7 : 0.55 + Math.sin(this.presentationElapsedMs / 200) * 0.22
-      if (!this.demonLair.destroyed) {
-        this.graphics.fillStyle(0x4c0519, 0.82).fillTriangle(
-          this.demonLair.x - 34,
-          this.demonLair.y + 30,
-          this.demonLair.x,
-          this.demonLair.y - 42,
-          this.demonLair.x + 34,
-          this.demonLair.y + 30,
-        )
-        this.graphics.fillStyle(0xbe123c, pulse).fillCircle(this.demonLair.x, this.demonLair.y + 6, 24)
-        this.graphics.lineStyle(4, 0xfb7185, 0.95).strokeCircle(this.demonLair.x, this.demonLair.y + 6, 32)
-      } else {
-        this.graphics.lineStyle(4, 0xfda4af, 0.7).strokeCircle(this.demonLair.x, this.demonLair.y + 8, 30)
-        this.graphics.lineBetween(this.demonLair.x - 24, this.demonLair.y + 24, this.demonLair.x + 24, this.demonLair.y - 18)
-        this.graphics.lineBetween(this.demonLair.x - 18, this.demonLair.y - 22, this.demonLair.x + 20, this.demonLair.y + 25)
-      }
-      this.graphics.fillStyle(0x1c101c, 0.9).fillRect(this.demonLair.x - 40, this.demonLair.y - 65, 80, 7)
-      this.graphics.fillStyle(0xef4444, 1).fillRect(
-        this.demonLair.x - 40,
-        this.demonLair.y - 65,
-        80 * Math.max(0, this.demonLair.health / this.demonLair.maxHealth),
-        7,
-      )
-    }
-
-    this.graphics.lineStyle(1, 0x2f4a3a, 0.38)
-    for (let coordinate = 128; coordinate < WORLD_SIZE; coordinate += 128) {
-      this.graphics.lineBetween(coordinate, 0, coordinate, WORLD_SIZE)
-      this.graphics.lineBetween(0, coordinate, WORLD_SIZE, coordinate)
-    }
+    this.renderLandmarks(this.lingquanEvent, this.demonLair, this.discoveredLandmarkIds)
+    this.rebuildSpiritClusters()
 
     // Render spirits
-    for (const spirit of this.spirits) {
-      this.graphics.fillStyle(0x6ee7b7, 0.95).fillCircle(spirit.x, spirit.y, 5)
+    for (const cluster of this.spiritClusters) {
+      const radius = Math.min(9, 5 + Math.log2(cluster.count + 1) * 1.4)
+      this.graphics.fillStyle(0x6ee7b7, 0.95).fillCircle(cluster.x, cluster.y, radius)
+      if (cluster.count > 1) {
+        this.graphics.lineStyle(1.5, 0xd1fae5, 0.9).strokeCircle(cluster.x, cluster.y, radius + 3)
+      }
     }
 
     const presentationFrame = this.resolvePresentationFrame()
     this.present(presentationFrame)
 
-    this.renderRadar(presentationFrame)
+    this.reportInstrumentation(presentationFrame)
   }
 
   private renderCombatBursts(
@@ -2374,14 +2287,17 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   ) {
     for (const burst of bursts) {
       const progress = burst.progress
-      const alpha = burst.alpha
+      const mobileDecorationLimit = this.viewport.compact ? 48 : Number.POSITIVE_INFINITY
+      const alpha = reducedMotion ? Math.min(0.86, burst.ringAlpha) : burst.ringAlpha
       if (burst.kind === 'hit') {
-        this.graphics.lineStyle(2, 0xfef3c7, alpha)
-        this.graphics.strokeCircle(burst.x, burst.y, burst.radius * (0.7 + progress * 0.3))
-        for (let index = 0; index < 4; index += 1) {
-          const angle = index * Math.PI / 2 + elapsedMs * 0.01
-          const inner = burst.radius * 0.35
-          const outer = burst.radius * (0.75 + progress * 0.4)
+        const ringRadius = burst.radius * burst.ringScale
+        this.graphics.fillStyle(0xfffbeb, burst.coreAlpha * 0.45).fillCircle(burst.x, burst.y, burst.radius * 0.28)
+        this.graphics.lineStyle(2, 0xfef3c7, alpha).strokeCircle(burst.x, burst.y, ringRadius)
+        const shardCount = reducedMotion ? 0 : Math.min(burst.shardCount, mobileDecorationLimit === 48 ? 2 : burst.shardCount)
+        for (let index = 0; index < shardCount; index += 1) {
+          const angle = index * Math.PI * 2 / burst.shardCount + elapsedMs * 0.01
+          const inner = burst.radius * 0.32
+          const outer = burst.radius * (0.72 + progress * 0.44) * burst.shardLength
           this.graphics.lineBetween(
             burst.x + Math.cos(angle) * inner,
             burst.y + Math.sin(angle) * inner,
@@ -2392,30 +2308,35 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         continue
       }
       if (burst.kind === 'death') {
+        this.graphics.fillStyle(burst.color, burst.coreAlpha * 0.22).fillCircle(
+          burst.x,
+          burst.y,
+          burst.radius * Math.max(0.18, 0.42 - progress * 0.18),
+        )
         this.graphics.lineStyle(2, burst.color, alpha)
-        this.graphics.strokeCircle(burst.x, burst.y, burst.radius * (0.55 + progress * 0.65))
-        if (!reducedMotion) {
-          for (let index = 0; index < 6; index += 1) {
-            const angle = index * Math.PI / 3
-            const distance = burst.radius * (0.45 + progress)
+        this.graphics.strokeCircle(burst.x, burst.y, burst.radius * burst.ringScale)
+        const shardCount = reducedMotion ? 0 : Math.min(burst.shardCount, mobileDecorationLimit === 48 ? 3 : burst.shardCount)
+        for (let index = 0; index < shardCount; index += 1) {
+            const angle = index * Math.PI * 2 / Math.max(1, burst.shardCount)
+            const distance = burst.radius * (0.45 + progress * 1.05) * burst.shardLength
             this.graphics.fillStyle(burst.color, alpha)
             this.graphics.fillCircle(
               burst.x + Math.cos(angle) * distance,
               burst.y + Math.sin(angle) * distance,
-              3,
+              Math.max(2, 3 * (1 - progress * 0.5)),
             )
-          }
         }
         continue
       }
       if (burst.kind === 'dust') {
-        const radius = burst.radius * (0.55 + progress * 0.5)
-        this.graphics.fillStyle(burst.color, alpha * 0.18).fillEllipse(burst.x, burst.y + 5, radius * 2, radius * 0.6)
+        const radius = burst.radius * burst.ringScale
+        this.graphics.fillStyle(burst.color, burst.coreAlpha * 0.18).fillEllipse(burst.x, burst.y + 5, radius * 2, radius * 0.6)
         this.graphics.lineStyle(2, burst.color, alpha * 0.7).strokeCircle(burst.x, burst.y, radius)
         continue
       }
 
-      const radius = burst.radius * (0.7 + progress * 0.6)
+      const radius = burst.radius * burst.ringScale
+      this.graphics.fillStyle(burst.color, burst.coreAlpha * 0.16).fillCircle(burst.x, burst.y, burst.radius * 0.34)
       this.graphics.lineStyle(4, burst.color, alpha)
       this.graphics.strokeCircle(burst.x, burst.y, radius)
       this.graphics.lineBetween(burst.x - radius, burst.y, burst.x + radius, burst.y)
@@ -2424,11 +2345,13 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private renderArtifactFields(fields: readonly ArtifactFieldPresentation[], reducedMotion: boolean) {
+    const compact = this.viewport.compact
     for (const field of fields) {
       if (field.kind === 'array') {
         this.graphics.lineStyle(field.signature.trailWidth, field.signature.accentColor, 0.45)
         this.graphics.strokeCircle(field.x, field.y, field.radius)
-        for (let index = 0; index < 4; index += 1) {
+        const anchorCount = compact ? 2 : 4
+        for (let index = 0; index < anchorCount; index += 1) {
           const angle = field.rotation + (index * Math.PI) / 2
           const anchorX = field.x + Math.cos(angle) * field.radius
           const anchorY = field.y + Math.sin(angle) * field.radius
@@ -2452,7 +2375,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
           this.graphics.lineStyle(field.signature.trailWidth + 1, field.signature.accentColor, pulseAlpha)
           this.graphics.strokeCircle(field.x, field.y, pulseRadius)
           if (field.signature.macroShape === 'floating-sword-rain') {
-            for (let index = 0; index < 6; index += 1) {
+            const pulseBladeCount = compact ? 3 : 6
+            for (let index = 0; index < pulseBladeCount; index += 1) {
               const angle = field.rotation + index * Math.PI / 3
               const bladeX = field.x + Math.cos(angle) * pulseRadius
               const bladeY = field.y + Math.sin(angle) * pulseRadius
@@ -2474,7 +2398,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       this.graphics.fillStyle(field.signature.accentColor, field.alpha * 0.22).fillCircle(field.x, field.y, field.radius)
       this.graphics.lineStyle(field.signature.trailWidth, field.signature.accentColor, field.alpha).strokeCircle(field.x, field.y, field.radius)
       if (field.signature.macroShape === 'nine-heavens-thunder-array') {
-        for (let index = 0; index < 4; index += 1) {
+        const spokeCount = compact ? 2 : 4
+        for (let index = 0; index < spokeCount; index += 1) {
           const angle = index * Math.PI / 2
           const endX = field.x + Math.cos(angle) * field.radius
           const endY = field.y + Math.sin(angle) * field.radius
@@ -2490,89 +2415,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
   }
 
-  private renderEnemyProjectiles(projectiles: readonly PositionedEnemyProjectilePresentation[]) {
-    for (const projectile of projectiles) {
-      this.graphics.fillStyle(0xc084fc, 0.7).fillCircle(projectile.x, projectile.y, projectile.radius)
-      this.graphics.lineStyle(2, 0xf5d0fe, 0.9).strokeCircle(projectile.x, projectile.y, projectile.radius + 2)
-    }
-  }
-
   private renderArtifactProjectile(projectile: PositionedArtifactProjectilePresentation, index: number) {
-    const { presentation } = projectile
-    const { signature } = presentation
-    const combatFrame = ARTIFACT_COMBAT_ICON_INDEX[projectile.artifactId] * 4 + presentation.animationStep % 4
-    const velocityLength = Math.hypot(projectile.velocityX, projectile.velocityY) || 1
-    const directionX = projectile.velocityX / velocityLength
-    const directionY = projectile.velocityY / velocityLength
-    const normalX = -directionY
-    const normalY = directionX
-    const trailLength = presentation.hasTrail ? 1 : 0
-    const tailX = projectile.x - projectile.velocityX * 0.035 * trailLength
-    const tailY = projectile.y - projectile.velocityY * 0.035 * trailLength
-    const accent = signature.accentColor
-    const icon = this.artifactProjectileSprites[index]
-      ?? (this.artifactProjectileSprites[index] = this.add.image(projectile.x, projectile.y, 'artifact-combat-effects', combatFrame))
-    icon
-      .setTexture('artifact-combat-effects', combatFrame)
-      .setPosition(projectile.x, projectile.y)
-      .setDisplaySize(presentation.displayWidth, presentation.displayHeight)
-      .setRotation(Math.atan2(directionY, directionX) + Math.PI / 2)
-      .setAlpha(presentation.hasTrail ? 1 : 0.9)
-      .setDepth(5)
-      .setVisible(true)
-
-    if (presentation.hasTrail) {
-      this.graphics.lineStyle(signature.trailWidth, accent, 0.9).lineBetween(tailX, tailY, projectile.x, projectile.y)
-    }
-    if (signature.macroShape === 'flying-sword' || signature.macroShape === 'floating-sword-rain') {
-      const tipX = projectile.x + directionX * 10
-      const tipY = projectile.y + directionY * 10
-      this.graphics.fillStyle(0xfffbeb, 0.96)
-      this.graphics.fillTriangle(
-        tipX,
-        tipY,
-        projectile.x - directionX * 8 + normalX * 5,
-        projectile.y - directionY * 8 + normalY * 5,
-        projectile.x - directionX * 8 - normalX * 5,
-        projectile.y - directionY * 8 - normalY * 5,
-      )
-      if (signature.macroShape === 'floating-sword-rain') {
-        this.graphics.lineStyle(2, 0xf0abfc, 0.7)
-        this.graphics.lineBetween(
-          projectile.x + normalX * 8,
-          projectile.y + normalY * 8,
-          projectile.x - normalX * 8,
-          projectile.y - normalY * 8,
-        )
-      }
-      return
-    }
-    if (signature.macroShape === 'talisman-bolt' || signature.macroShape === 'nine-heavens-thunder-array') {
-      this.graphics.fillStyle(0xfffbeb, 0.9).fillRect(projectile.x - 5, projectile.y - 7, 10, 14)
-      this.graphics.lineStyle(1, 0x92400e, 0.9).strokeRect(projectile.x - 5, projectile.y - 7, 10, 14)
-      this.graphics.lineStyle(2, accent, 0.9)
-      this.graphics.lineBetween(projectile.x, projectile.y, projectile.x + normalX * 16 + directionX * 8, projectile.y + normalY * 16 + directionY * 8)
-      this.graphics.lineBetween(projectile.x, projectile.y, projectile.x - normalX * 16 + directionX * 8, projectile.y - normalY * 16 + directionY * 8)
-      return
-    }
-
-    // 羽衣 and 剑翼 retain a curved wind identity instead of becoming a
-    // second straight projectile line.
-    this.graphics.lineStyle(signature.trailWidth, 0xe0f2fe, 0.75)
-    this.graphics.lineBetween(
-      projectile.x - directionX * 5 + normalX * 12,
-      projectile.y - directionY * 5 + normalY * 12,
-      projectile.x + directionX * 6 - normalX * 4,
-      projectile.y + directionY * 6 - normalY * 4,
+    renderArtifactProjectile(
+      this.graphics as ProjectileGraphics,
+      projectile,
+      index,
+      (spriteIndex, x, y, frame) => this.artifactProjectileSprites[spriteIndex]
+        ?? (this.artifactProjectileSprites[spriteIndex] = this.add.image(x, y, 'artifact-combat-effects', frame)),
     )
-    if (signature.macroShape === 'light-sword-wing') {
-      this.graphics.lineBetween(
-        projectile.x - directionX * 5 - normalX * 12,
-        projectile.y - directionY * 5 - normalY * 12,
-        projectile.x + directionX * 6 + normalX * 4,
-        projectile.y + directionY * 6 + normalY * 4,
-      )
-    }
   }
 
   private renderEnemyPresentation(
@@ -2589,6 +2439,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     sprite
       .setTexture(texture.textureKey, texture.frame)
       .setPosition(enemy.x, enemy.y - presentation.bob)
+      .setVisible(true)
       .setFlipX(presentation.flipX)
       .setAngle(presentation.angle)
       .setAlpha(presentation.alpha)
@@ -2602,20 +2453,25 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     const directionX = enemy.directionX
     const directionY = enemy.directionY
     if (presentation.telegraph === 'charge-lane') {
-      if (presentation.silhouette !== 'boar-demon') {
-        const warningLength = presentation.silhouette === 'elite-wolf' ? 250 : 150
-        this.graphics.lineStyle(presentation.silhouette === 'elite-wolf' ? 5 : 3, presentation.accentColor, 0.9)
-        this.graphics.lineBetween(enemy.x, enemy.y, enemy.x + directionX * warningLength, enemy.y + directionY * warningLength)
-        this.graphics.fillStyle(presentation.accentColor, 0.24).fillTriangle(
-          enemy.x + directionX * warningLength,
-          enemy.y + directionY * warningLength,
-          enemy.x + directionX * (warningLength - 20) - directionY * 9,
-          enemy.y + directionY * (warningLength - 20) + directionX * 9,
-          enemy.x + directionX * (warningLength - 20) + directionY * 9,
-          enemy.y + directionY * (warningLength - 20) - directionX * 9,
-        )
+      this.graphics.lineStyle(2.5, presentation.accentColor, 0.78).strokeCircle(enemy.x, enemy.y, enemy.radius + 10)
+      if (enemy.chargeReach > 0) {
+        const endX = Phaser.Math.Clamp(enemy.x + directionX * enemy.chargeReach, ENEMY_WORLD_INSET, WORLD_SIZE - ENEMY_WORLD_INSET)
+        const endY = Phaser.Math.Clamp(enemy.y + directionY * enemy.chargeReach, ENEMY_WORLD_INSET, WORLD_SIZE - ENEMY_WORLD_INSET)
+        const reach = Math.hypot(endX - enemy.x, endY - enemy.y)
+        if (reach >= 10) {
+          const width = 2 * (enemy.radius + ENEMY_CONTACT_PADDING)
+          this.graphics.lineStyle(width, presentation.accentColor, 0.12).lineBetween(enemy.x, enemy.y, endX, endY)
+          this.graphics.lineStyle(2.5, presentation.accentColor, 0.8).lineBetween(enemy.x, enemy.y, endX, endY)
+          const dx = (endX - enemy.x) / reach
+          const dy = (endY - enemy.y) / reach
+          const arrowLength = Math.min(reach, 18)
+          const baseX = endX - dx * arrowLength
+          const baseY = endY - dy * arrowLength
+          this.graphics.fillStyle(presentation.accentColor, 0.9).fillTriangle(
+            endX, endY, baseX - dy * 9, baseY + dx * 9, baseX + dy * 9, baseY - dx * 9,
+          )
+        }
       }
-      this.graphics.strokeCircle(enemy.x, enemy.y, enemy.radius + 10)
     } else if (presentation.telegraph === 'vulnerable-crack') {
       this.graphics.lineStyle(3, presentation.accentColor, 0.95)
       this.graphics.lineBetween(enemy.x - enemy.radius, enemy.y - enemy.radius, enemy.x + enemy.radius, enemy.y + enemy.radius)
@@ -2630,8 +2486,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       this.graphics.fillStyle(0xf5f3ff, 0.9).fillCircle(enemy.x - 4, enemy.y - 2, 2)
       this.graphics.fillCircle(enemy.x + 4, enemy.y - 2, 2)
     } else if (presentation.telegraph === 'flank') {
-      this.graphics.lineStyle(2, presentation.accentColor, 0.52)
-      this.graphics.arc(enemy.x, enemy.y, enemy.radius + 8, -Math.PI / 2, Math.PI / 2)
+      this.graphics.lineStyle(1.5, presentation.accentColor, 0.28)
+        .beginPath().arc(enemy.x, enemy.y, enemy.radius + 8, -Math.PI / 2, Math.PI / 2).strokePath()
     }
     if (enemy.isElite) {
       this.graphics.lineStyle(3, presentation.accentColor, 0.9).strokeCircle(enemy.x, enemy.y, enemy.radius + 6)
@@ -2647,298 +2503,92 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
   }
 
-  private renderBossPresentation(boss: PositionedBossPresentation) {
-    const bossSpatial = this.bossSpatial
-    if (!bossSpatial) {
-      return
+  private resolveRadarMarkers(elites: readonly Enemy[]): readonly BattleRadarMarker[] {
+    const markers: BattleRadarMarker[] = []
+    const bounds = { x: 0, y: 0, size: 1 }
+    const addMarker = (
+      id: string,
+      kind: BattleRadarMarker['kind'],
+      position: WorldPoint,
+      strength?: number,
+    ) => {
+      markers.push({ id, kind, ...projectRadarPoint(position, WORLD_SIZE, bounds), strength })
     }
-    const { presentation } = boss
-    const texture = resolveBossPresentationFrame(presentation)
-    const x = boss.x + presentation.shake
-    const y = boss.y + presentation.shake
-    bossSpatial.sprite
-      .setTexture(texture.textureKey, texture.frame)
-      .setPosition(x, y)
-      .setAlpha(presentation.alpha)
-      .setTint(presentation.tint)
-      .setAngle(presentation.angle)
-      .setDisplaySize(172 * presentation.scale, 172 * presentation.scale)
-
-    this.graphics.lineStyle(4, presentation.accentColor, presentation.alpha)
-    if (presentation.halo === 'arrival-pulse') {
-      this.graphics.strokeCircle(x, y, 96)
-    } else if (presentation.halo === 'cracked-moon') {
-      this.graphics.arc(x, y, boss.radius + 18, -2.6, -0.45)
-      this.graphics.arc(x, y, boss.radius + 18, 0.45, 2.6)
-      this.graphics.lineStyle(3, 0x4c1d95, 0.8)
-      this.graphics.lineBetween(x - 34, y - 8, x - 9, y + 4)
-      this.graphics.lineBetween(x + 8, y - 4, x + 32, y + 12)
-    } else if (presentation.halo === 'breach-open') {
-      this.graphics.strokeCircle(x, y, boss.radius + 26)
-      this.graphics.lineStyle(3, 0xfef08a, 0.95)
-      this.graphics.fillStyle(0xfef08a, 0.24).fillTriangle(x, y - 28, x - 12, y - 3, x + 12, y - 3)
-      this.graphics.lineBetween(x - 14, y - 12, x + 14, y - 12)
-    } else {
-      this.graphics.arc(x, y, boss.radius + 18, -2.7, -0.4)
-      this.graphics.arc(x, y, boss.radius + 18, 0.4, 2.7)
-    }
-    if (presentation.shadowSplit) {
-      this.graphics.lineStyle(3, 0x312e81, 0.7)
-      this.graphics.lineBetween(x - 58, y + 36, x - 26, y + 48)
-      this.graphics.lineBetween(x + 26, y + 48, x + 58, y + 36)
-    }
-    if (presentation.telegraph === 'howl-sector') {
-      const howlProgress = Math.max(0, Math.min(1, boss.howlProgress))
-      const effectRadius = 24 + howlProgress * (WOLF_KING_HOWL_RADIUS - 24)
-      const effectAlpha = Math.max(0, 1 - howlProgress)
-      const safeGapAngle = Math.atan2(boss.howlDirectionY, boss.howlDirectionX)
-      this.graphics.lineStyle(5, 0xfda4af, effectAlpha)
-      this.graphics.arc(x, y, effectRadius, safeGapAngle + WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE, safeGapAngle + Math.PI * 2 - WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE)
-      this.graphics.lineStyle(2, 0xa7f3d0, effectAlpha)
-      this.graphics.arc(x, y, effectRadius - 12, safeGapAngle - WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE + 0.14, safeGapAngle + WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE - 0.14)
-    } else if (presentation.telegraph === 'charge-lane' || presentation.telegraph === 'assault-lane') {
-      const warningLength = presentation.telegraph === 'assault-lane' ? 210 : 260
-      const warningColor = presentation.telegraph === 'assault-lane' ? 0xf472b6 : 0xfbbf24
-      this.graphics.lineStyle(5, warningColor, 0.9)
-      this.graphics.lineBetween(x, y, x + boss.chargeDirectionX * warningLength, y + boss.chargeDirectionY * warningLength)
-      this.graphics.fillStyle(warningColor, 0.24).fillTriangle(
-        x + boss.chargeDirectionX * warningLength,
-        y + boss.chargeDirectionY * warningLength,
-        x + boss.chargeDirectionX * (warningLength - 24) - boss.chargeDirectionY * 12,
-        y + boss.chargeDirectionY * (warningLength - 24) + boss.chargeDirectionX * 12,
-        x + boss.chargeDirectionX * (warningLength - 24) + boss.chargeDirectionY * 12,
-        y + boss.chargeDirectionY * (warningLength - 24) - boss.chargeDirectionX * 12,
-      )
-    }
-    if (presentation.attackRing) {
-      this.graphics.lineStyle(3, 0xfda4af, 0.55).strokeCircle(x, y, boss.radius + 16)
-    }
-    this.graphics.fillStyle(0x1c101c, 0.9).fillRect(x - 46, y - 58, 92, 7)
-    this.graphics.fillStyle(presentation.accentColor, 1).fillRect(x - 46, y - 58, 92 * (boss.health / boss.maxHealth), 7)
-  }
-
-  private renderSpellPresentation(
-    spell: SpellPresentation,
-    player: PositionedPlayerPresentation,
-    reducedMotion: boolean,
-  ) {
-    if (spell.shieldActive) {
-      const signature = spell.signature
-      this.graphics.lineStyle(signature.trailWidth + 1, signature.accentColor, 0.7).strokeCircle(player.x, player.y, 88)
-      this.graphics.fillStyle(signature.accentColor, 0.08).fillCircle(player.x, player.y, 88)
-      this.graphics.lineStyle(2, signature.accentColor, 0.56).strokeCircle(player.x, player.y, 62)
-      for (let index = 0; index < 4; index += 1) {
-        const angle = player.presentation.motionPhase * 0.015 + index * Math.PI / 2
-        const symbolX = player.x + Math.cos(angle) * 62
-        const symbolY = player.y + Math.sin(angle) * 62
-        this.graphics.fillStyle(signature.accentColor, 0.85).fillTriangle(
-          symbolX,
-          symbolY - 5,
-          symbolX + 5,
-          symbolY,
-          symbolX,
-          symbolY + 5,
+    const addRegions = (kind: 'enemy' | 'spirit', points: readonly WeightedRadarPoint[], gridSize: number) => {
+      for (const cell of aggregateRadarPoints(points, WORLD_SIZE, gridSize)) {
+        addMarker(
+          `${kind}-${cell.gridX}-${cell.gridY}`,
+          kind,
+          {
+            x: (cell.gridX + 0.5) * WORLD_SIZE / gridSize,
+            y: (cell.gridY + 0.5) * WORLD_SIZE / gridSize,
+          },
+          kind === 'enemy' ? cell.count : cell.totalValue,
         )
       }
     }
-    if (spell.active) {
-      this.spellPresentationSprite
-        .setTexture('artifact-combat-effects', 28 + spell.animationStep % 4)
-        .setPosition(player.x, player.y)
-        .setDisplaySize(spell.displaySize, spell.displaySize)
-        .setAngle(spell.angle)
-        .setAlpha(spell.alpha)
-        .setVisible(true)
-    } else {
-      this.spellPresentationSprite.setVisible(false)
-    }
-    if (spell.pulseRemainingMs > 0) {
-      const { signature } = spell
-      const radius = 35 + Math.min(135, Math.max(0, spell.pulseProgress) * 170)
-      const alpha = reducedMotion ? 0.5 : Math.min(0.9, spell.pulseRemainingMs / 220)
-      this.graphics.lineStyle(signature.trailWidth + 1, signature.accentColor, alpha)
-      this.graphics.strokeCircle(player.x, player.y, radius)
-      this.graphics.lineStyle(2, signature.accentColor, alpha * 0.8)
-      this.graphics.lineBetween(player.x - radius, player.y, player.x + radius, player.y)
-      this.graphics.lineBetween(player.x, player.y - radius, player.x, player.y + radius)
-    }
-  }
 
-  private renderPlayerPresentation(player: PositionedPlayerPresentation) {
-    const { presentation } = player
-    this.playerSprite
-      .setPosition(player.x, player.y - presentation.bob)
-      .setFlipX(presentation.flipX)
-      .setAngle(presentation.angle)
-      .setAlpha(presentation.alpha)
-      .setDisplaySize(84 * presentation.scaleX, 84 * presentation.scaleY)
-    if (presentation.tint !== null) {
-      this.playerSprite.setTint(presentation.tint)
-    } else {
-      this.playerSprite.clearTint()
-    }
-    if (presentation.hitSparkActive) {
-      const sparkProgress = presentation.hitSparkProgress
-      const sparkAlpha = Math.max(0, 1 - sparkProgress)
-      this.graphics.lineStyle(2, 0xfef3c7, sparkAlpha)
-      for (let index = 0; index < 6; index += 1) {
-        const angle = index * Math.PI / 3 + player.presentation.motionPhase * 0.04
-        const inner = 28 + sparkProgress * 4
-        const outer = inner + 10 + sparkProgress * 12
-        this.graphics.lineBetween(
-          player.x + Math.cos(angle) * inner,
-          player.y + Math.sin(angle) * inner,
-          player.x + Math.cos(angle) * outer,
-          player.y + Math.sin(angle) * outer,
-        )
-      }
-    }
-    if (presentation.pose === 'downed') {
-      this.graphics.lineStyle(4, 0xfda4af, 0.72).strokeCircle(player.x, player.y, 44)
-      this.graphics.lineStyle(2, 0xfef3c7, 0.6)
-      this.graphics.lineBetween(player.x - 18, player.y - 18, player.x + 18, player.y + 18)
-      this.graphics.lineBetween(player.x + 18, player.y - 18, player.x - 18, player.y + 18)
-    }
-    if (presentation.pose === 'walk') {
-      this.graphics.fillStyle(0xd6b96d, 0.3).fillEllipse(player.x - 10, player.y + 26, 12, 5)
-      this.graphics.fillStyle(0xd6b96d, 0.3).fillEllipse(player.x + 10, player.y + 26, 12, 5)
-    }
-    this.graphics.fillStyle(0x13241d, 0.9).fillRect(player.x - 32, player.y - 35, 64, 6)
-    this.graphics.fillStyle(0xef9a66, 1).fillRect(
-      player.x - 32,
-      player.y - 35,
-      64 * (player.health / player.maxHealth),
-      6,
-    )
-  }
-
-  private renderRadar(presentationFrame: CombatPresentationFrame) {
-    const radar = this.radarGraphics
-    radar.clear()
-
-    const camera = this.cameras.main.worldView
-    const pixelSize = this.compactRadar ? 136 : 220
-    const pixelTopOffset = this.compactRadar ? 58 : 64
-    const pixelPadding = this.compactRadar ? 14 : 20
-    const size = pixelSize / this.cameraZoom
-    const x = camera.x + camera.width - size - pixelPadding / this.cameraZoom
-    const y = camera.y + pixelTopOffset / this.cameraZoom
-    const bounds = { x, y, size }
-    this.radarLabel
-      .setPosition(x, y - 5 / this.cameraZoom)
-      .setScale(1 / this.cameraZoom)
-
-    radar.fillStyle(0x03100b, 0.86).fillRoundedRect(x, y, size, size, 5 / this.cameraZoom)
-    radar.lineStyle(2 / this.cameraZoom, 0xd6b96d, 0.75).strokeRect(x, y, size, size)
-
-    for (let index = 1; index < 4; index += 1) {
-      const offset = size * index / 4
-      radar.lineStyle(1 / this.cameraZoom, 0x7d8d78, 0.2)
-      radar.lineBetween(x + offset, y, x + offset, y + size)
-      radar.lineBetween(x, y + offset, x + size, y + offset)
-    }
-
-    const commonEnemyCells = aggregateRadarPoints(
-      this.enemies.filter((enemy) => !enemy.isElite),
-      WORLD_SIZE,
-      12,
-    )
-    for (const cell of commonEnemyCells) {
-      const point = projectRadarPoint(
-        { x: (cell.gridX + 0.5) * WORLD_SIZE / 12, y: (cell.gridY + 0.5) * WORLD_SIZE / 12 },
-        WORLD_SIZE,
-        bounds,
-      )
-      const radius = Math.min(8, 2.2 + cell.count * 0.75) / this.cameraZoom
-      radar.fillStyle(0xdc6b50, Math.min(0.82, 0.22 + cell.count * 0.08)).fillCircle(point.x, point.y, radius)
-    }
-
-    const spiritCells = aggregateRadarPoints(this.spirits, WORLD_SIZE, 14)
-    for (const cell of spiritCells) {
-      const point = projectRadarPoint(
-        { x: (cell.gridX + 0.5) * WORLD_SIZE / 14, y: (cell.gridY + 0.5) * WORLD_SIZE / 14 },
-        WORLD_SIZE,
-        bounds,
-      )
-      const radius = Math.min(6, 1.5 + Math.sqrt(cell.totalValue)) / this.cameraZoom
-      radar.fillStyle(0x6ee7b7, 0.78).fillCircle(point.x, point.y, radius)
-    }
+    addRegions('enemy', this.enemies.filter((enemy) => !enemy.isElite), 12)
+    addRegions('spirit', this.spirits, 14)
 
     const village = this.terrainLayout.village
-    const landmarks = [
-      {
-        id: 'abandoned-village',
+    if (this.discoveredLandmarkIds.has('abandoned-village')) {
+      addMarker('abandoned-village', 'village', {
         x: village.x + village.width / 2,
         y: village.y + village.height / 2,
-        color: 0xd6b96d,
-      },
-      ...this.terrainLayout.spiritNodes.map((node, index) => ({
-        id: `spirit-node-${index}`,
-        x: node.x,
-        y: node.y,
-        color: 0x38bdf8,
-      })),
-    ].filter((landmark) => this.discoveredLandmarkIds.has(landmark.id))
-    for (const landmark of landmarks) {
-      const point = projectRadarPoint(landmark, WORLD_SIZE, bounds)
-      const radius = 4.5 / this.cameraZoom
-      radar.fillStyle(landmark.color, 1).fillTriangle(
-        point.x,
-        point.y - radius,
-        point.x + radius,
-        point.y,
-        point.x,
-        point.y + radius,
-      )
-      radar.fillTriangle(
-        point.x,
-        point.y - radius,
-        point.x - radius,
-        point.y,
-        point.x,
-        point.y + radius,
-      )
+      })
     }
 
-    for (const enemy of this.enemies) {
-      if (!enemy.isElite) {
-        continue
+    const springActive = this.lingquanEvent.phase === 'available' || this.lingquanEvent.phase === 'guiding'
+    for (const [index, node] of this.terrainLayout.spiritNodes.entries()) {
+      const id = `spirit-node-${index}`
+      if (springActive && index === this.lingquanEvent.nodeIndex) {
+        addMarker(id, 'fountain', node)
+      } else if (this.discoveredLandmarkIds.has(id)) {
+        addMarker(id, 'spring', node)
       }
-      const point = projectRadarPoint(enemy, WORLD_SIZE, bounds)
-      radar.fillStyle(0xf59e0b, 1).fillCircle(point.x, point.y, 4.5 / this.cameraZoom)
-      radar.lineStyle(1.5 / this.cameraZoom, 0xfff0b5, 0.95).strokeCircle(point.x, point.y, 6.5 / this.cameraZoom)
     }
 
+    for (const [index, enemy] of elites.entries()) {
+      addMarker(`elite-${index}`, 'elite', enemy)
+    }
     if (this.bossSpatial && this.boss?.phase !== 'defeated') {
-      const point = projectRadarPoint(this.bossSpatial, WORLD_SIZE, bounds)
-      radar.fillStyle(0xd8b4fe, 1).fillCircle(point.x, point.y, 6 / this.cameraZoom)
+      addMarker('wolf-king', 'boss', this.bossSpatial)
     }
-
     if (this.demonLair.active && !this.demonLair.destroyed) {
-      const point = projectRadarPoint(this.demonLair, WORLD_SIZE, bounds)
-      radar.fillStyle(0xef4444, 1).fillRect(
-        point.x - 4 / this.cameraZoom,
-        point.y - 4 / this.cameraZoom,
-        8 / this.cameraZoom,
-        8 / this.cameraZoom,
-      )
+      addMarker('demon-lair', 'lair', this.demonLair)
     }
 
-    const player = projectRadarPoint(this.player, WORLD_SIZE, bounds)
-    radar.fillStyle(0x67e8f9, 1).fillCircle(player.x, player.y, 4.2 / this.cameraZoom)
-    radar.lineStyle(1.5 / this.cameraZoom, 0xffffff, 0.95).strokeCircle(player.x, player.y, 6.2 / this.cameraZoom)
+    addMarker('player', 'player', this.player)
+    return markers
+  }
 
-    this.emitInstrumentation?.({
+  private reportInstrumentation(presentationFrame: CombatPresentationFrame) {
+    if (!this.emitInstrumentation) return
+
+    const performanceCounts = {
+      enemyCount: this.enemies.length,
+      playerProjectileCount: this.projectiles.length,
+      enemyProjectileCount: this.enemyProjectiles.length,
+      combatBurstCount: this.combatBursts.length,
+      spiritCount: this.spirits.length,
+      artifactProjectileSpriteCount: this.artifactProjectileSprites.length,
+      enemySpritePoolCount: this.enemySpritePool.length,
+      combatBurstPoolCount: this.combatBurstPool.length,
+    }
+    const performanceBudget = evaluateBattlePerformanceBudget(performanceCounts)
+    const checkpoint = resolveCombatPresentationCheckpoint(this.progress.elapsedMs)?.id ?? null
+
+    this.emitInstrumentation({
       distanceTravelled: Math.floor(this.distanceTravelled),
-      radarRendered: true,
-      radarEnemyRegions: commonEnemyCells.length,
-      radarSpiritRegions: spiritCells.length,
-      radarLandmarks: landmarks.length,
-      presentationCheckpoint: resolveCombatPresentationCheckpoint(this.progress.elapsedMs)?.id ?? null,
+      presentationCheckpoint: checkpoint === 'boss-10-00' && !presentationFrame.boss ? null : checkpoint,
       presentationPlayerPose: presentationFrame.player.presentation.pose,
       presentationArtifactShapes: presentationFrame.projectiles.map(({ presentation }) => presentation.macroShape),
       presentationBossHalo: presentationFrame.boss?.presentation.halo ?? null,
       presentationBossTelegraph: presentationFrame.boss?.presentation.telegraph ?? null,
+      performanceCounts,
+      performanceBudgetWithin: performanceBudget.withinBudget,
+      performanceBudgetExceeded: performanceBudget.exceeded,
     })
   }
 }
@@ -2953,8 +2603,7 @@ interface BattleRuntimeSceneAdapter {
   skipOnboarding(): void
   setInputIntent(intent: InputIntent): void
   castSpell(): void
-  resizeViewport(width: number, height: number): void
-  setCompactRadar?(compact: boolean): void
+  resizeViewport(viewport: BattleViewport): void
   setReducedMotion(reducedMotion: boolean): void
   setPaused(paused: boolean): void
 }
@@ -2969,7 +2618,6 @@ interface BattleGameAdapter {
 export function createBattleRuntimeAdapter(
   scene: BattleRuntimeSceneAdapter,
   game: BattleGameAdapter,
-  renderScale: number,
 ): BattleRuntime {
   return {
     selectInitialArtifact: (artifactId) => scene.selectInitialArtifact(artifactId),
@@ -2982,12 +2630,8 @@ export function createBattleRuntimeAdapter(
     setInputIntent: (intent) => scene.setInputIntent(intent),
     castSpell: () => scene.castSpell(),
     resize: (viewport) => {
-      game.scale.setGameSize(
-        viewport.internalWidth * renderScale,
-        viewport.internalHeight * renderScale,
-      )
-      scene.resizeViewport(viewport.internalWidth, viewport.internalHeight)
-      scene.setCompactRadar?.(viewport.compact ?? false)
+      game.scale.setGameSize(viewport.renderWidth, viewport.renderHeight)
+      scene.resizeViewport(viewport)
     },
     setReducedMotion: (reducedMotion) => scene.setReducedMotion(reducedMotion),
     setPaused: (paused) => scene.setPaused(paused),
@@ -2996,17 +2640,12 @@ export function createBattleRuntimeAdapter(
 }
 
 export function createBattleSession(options: CreateGameSessionOptions) {
-  const browserFacts = options.browserFacts ?? createBrowserFactsAdapter({
-    compactMode: options.compactMode ?? false,
-  })
+  const viewport = options.browserFacts.getSnapshot().viewport
   let reportRuntimeOutput: (output: BattleRuntimeOutput) => void = () => undefined
   const scene = new QingShiRidgeScene(
     (output) => reportRuntimeOutput(output),
-    options.renderScale,
+    viewport,
     options.reducedMotion,
-    options.viewport.internalWidth,
-    options.viewport.internalHeight,
-    options.compactRadar ?? false,
     options.runSeed ?? Date.now(),
     options.elapsedTimeScale ?? 1,
     options.onInstrumentation,
@@ -3019,20 +2658,20 @@ export function createBattleSession(options: CreateGameSessionOptions) {
       setGameSize: (width, height) => game.scale.setGameSize(width, height),
     },
     destroy: (removeCanvas) => game.destroy(removeCanvas ?? true),
-  }, options.renderScale)
+  })
 
   const controller = createGameSessionController(runtime, {
     onSnapshot: options.onSnapshot,
     onEffect: options.onEffect,
   }, {
-    initialViewport: options.viewport,
+    initialViewport: viewport,
   })
   reportRuntimeOutput = controller.reportRuntimeOutput
   game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: options.parent,
-    width: options.viewport.internalWidth * options.renderScale,
-    height: options.viewport.internalHeight * options.renderScale,
+    width: viewport.renderWidth,
+    height: viewport.renderHeight,
     antialias: false,
     pixelArt: true,
     roundPixels: true,
@@ -3044,7 +2683,7 @@ export function createBattleSession(options: CreateGameSessionOptions) {
       autoRound: true,
     },
   })
-  controller.connectBrowserFacts(browserFacts)
+  controller.connectBrowserFacts(options.browserFacts)
 
   return controller.session
 }

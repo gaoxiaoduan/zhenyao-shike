@@ -1,10 +1,11 @@
+import wardImpactUrl from '../../assets/game/audio/ward-impact.wav'
 import {
   soundCuePriority,
   type AudioOutput,
   type AudioPauseMode,
-  type MusicStage,
   type SoundCue,
 } from './audioDirector'
+import { createBattleMusic } from './battleMusic'
 
 interface ToneSpec {
   readonly frequency: number
@@ -12,23 +13,13 @@ interface ToneSpec {
   readonly duration: number
   readonly gain: number
   readonly wave: OscillatorType
+  readonly detune?: number
 }
 
-const MUSIC_PATTERNS: Record<MusicStage, readonly number[]> = {
-  home: [146.83, 196, 220, 196],
-  opening: [220, 293.66, 329.63, 293.66],
-  rising: [220, 293.66, 392, 329.63, 293.66, 440],
-  surging: [220, 329.63, 440, 392, 493.88, 440],
-  crisis: [196, 293.66, 392, 466.16, 392, 523.25],
-  boss: [110, 164.81, 220, 233.08, 220, 174.61],
-  victory: [220, 329.63, 440, 659.25],
-  defeat: [220, 196, 164.81, 146.83],
-}
-
-const EFFECT_TONES: Record<SoundCue, readonly ToneSpec[]> = {
+const EFFECT_TONES: Record<Exclude<SoundCue, 'spell-blocked'>, readonly ToneSpec[]> = {
   'ui-confirm': [{ frequency: 440, endFrequency: 660, duration: 0.12, gain: 0.18, wave: 'sine' }],
   'ui-back': [{ frequency: 330, endFrequency: 220, duration: 0.12, gain: 0.14, wave: 'sine' }],
-  'sword-cast': [{ frequency: 760, endFrequency: 1_320, duration: 0.09, gain: 0.12, wave: 'sawtooth' }],
+  'sword-cast': [{ frequency: 760, endFrequency: 1_320, duration: 0.09, gain: 0.18, wave: 'sawtooth' }],
   'thunder-cast': [
     { frequency: 92, endFrequency: 44, duration: 0.22, gain: 0.2, wave: 'square' },
     { frequency: 880, endFrequency: 180, duration: 0.16, gain: 0.1, wave: 'sawtooth' },
@@ -48,14 +39,14 @@ const EFFECT_TONES: Record<SoundCue, readonly ToneSpec[]> = {
     { frequency: 1_320, endFrequency: 82, duration: 0.3, gain: 0.14, wave: 'sawtooth' },
   ],
   'ordinary-hit': [{ frequency: 150, endFrequency: 92, duration: 0.07, gain: 0.12, wave: 'square' }],
-  'enemy-defeated': [{ frequency: 240, endFrequency: 120, duration: 0.13, gain: 0.11, wave: 'triangle' }],
+  'enemy-defeated': [{ frequency: 240, endFrequency: 120, duration: 0.13, gain: 0.15, wave: 'triangle' }],
   'boar-charge': [{ frequency: 130, endFrequency: 76, duration: 0.28, gain: 0.16, wave: 'sawtooth' }],
   'mist-shot': [{ frequency: 420, endFrequency: 210, duration: 0.24, gain: 0.1, wave: 'sine' }],
   'elite-warning': [
     { frequency: 220, endFrequency: 440, duration: 0.34, gain: 0.18, wave: 'square' },
     { frequency: 110, endFrequency: 82, duration: 0.42, gain: 0.15, wave: 'sawtooth' },
   ],
-  'spirit-collected': [{ frequency: 660, endFrequency: 880, duration: 0.09, gain: 0.08, wave: 'sine' }],
+  'spirit-collected': [{ frequency: 660, endFrequency: 880, duration: 0.09, gain: 0.13, wave: 'sine' }],
   'player-step': [{ frequency: 92, endFrequency: 68, duration: 0.045, gain: 0.045, wave: 'triangle' }],
   'player-hurt': [{ frequency: 120, endFrequency: 58, duration: 0.24, gain: 0.24, wave: 'sawtooth' }],
   'player-critical': [
@@ -65,10 +56,6 @@ const EFFECT_TONES: Record<SoundCue, readonly ToneSpec[]> = {
   'spell-cast': [
     { frequency: 196, endFrequency: 392, duration: 0.34, gain: 0.16, wave: 'sine' },
     { frequency: 293.66, endFrequency: 587.33, duration: 0.3, gain: 0.1, wave: 'triangle' },
-  ],
-  'spell-blocked': [
-    { frequency: 740, endFrequency: 1_180, duration: 0.11, gain: 0.14, wave: 'triangle' },
-    { frequency: 370, endFrequency: 220, duration: 0.16, gain: 0.09, wave: 'sine' },
   ],
   'spell-end': [{ frequency: 587.33, endFrequency: 293.66, duration: 0.28, gain: 0.1, wave: 'sine' }],
   'hit-protected': [{ frequency: 520, endFrequency: 780, duration: 0.08, gain: 0.07, wave: 'triangle' }],
@@ -104,16 +91,51 @@ const EFFECT_TONES: Record<SoundCue, readonly ToneSpec[]> = {
   'boss-defeated': [{ frequency: 146.83, endFrequency: 587.33, duration: 0.8, gain: 0.2, wave: 'triangle' }],
 }
 
+interface NoiseAccent {
+  readonly duration: number
+  readonly filterFrequency: number
+  readonly gain: number
+  readonly type: BiquadFilterType
+}
+
+const NOISE_ACCENTS: Partial<Record<SoundCue, NoiseAccent>> = {
+  'sword-cast': { duration: 0.045, filterFrequency: 3_200, gain: 0.08, type: 'highpass' },
+  'ordinary-hit': { duration: 0.045, filterFrequency: 2_400, gain: 0.12, type: 'highpass' },
+  'enemy-defeated': { duration: 0.12, filterFrequency: 1_100, gain: 0.09, type: 'bandpass' },
+  'thunder-cast': { duration: 0.22, filterFrequency: 340, gain: 0.16, type: 'lowpass' },
+  'sky-thunder-cast': { duration: 0.34, filterFrequency: 260, gain: 0.2, type: 'lowpass' },
+  'boss-charge-start': { duration: 0.18, filterFrequency: 420, gain: 0.12, type: 'lowpass' },
+  'boss-breach': { duration: 0.1, filterFrequency: 3_200, gain: 0.1, type: 'highpass' },
+  'lair-destroyed': { duration: 0.24, filterFrequency: 520, gain: 0.14, type: 'lowpass' },
+}
+
 export function createBrowserAudioOutput(): AudioOutput {
   let context: AudioContext | null = null
-  let musicGain: GainNode | null = null
+  let music: ReturnType<typeof createBattleMusic> | null = null
   let sfxGain: GainNode | null = null
-  let musicStage: MusicStage = 'home'
-  let musicVolume = 0
+  let noiseBuffer: AudioBuffer | null = null
+  let wardImpact: AudioBuffer | null = null
   let pauseMode: AudioPauseMode = 'active'
-  let musicStep = 0
-  let musicTimer: number | undefined
   let activeVoices = 0
+  let clipRequests: AbortController | null = null
+  const clips = new Map<string, Promise<AudioBuffer | null>>()
+
+  function loadClip(url: string): Promise<AudioBuffer | null> {
+    const currentContext = context
+    if (!currentContext || !clipRequests) return Promise.resolve(null)
+    const cached = clips.get(url)
+    if (cached) return cached
+
+    const request = fetch(url, { signal: clipRequests.signal }).then((response) => {
+      if (!response.ok) throw new Error(`Audio asset returned ${response.status}`)
+      return response.arrayBuffer()
+    }).then((bytes) => currentContext.decodeAudioData(bytes)).catch(() => {
+      if (context === currentContext) clips.delete(url)
+      return null
+    })
+    clips.set(url, request)
+    return request
+  }
 
   function createTone(
     destination: AudioNode,
@@ -130,6 +152,7 @@ export function createBrowserAudioOutput(): AudioOutput {
     const oscillator = context.createOscillator()
     const envelope = context.createGain()
     oscillator.type = spec.wave
+    oscillator.detune.setValueAtTime(spec.detune ?? 0, now)
     oscillator.frequency.setValueAtTime(spec.frequency, now)
     if (spec.endFrequency) {
       oscillator.frequency.exponentialRampToValueAtTime(Math.max(1, spec.endFrequency), now + spec.duration)
@@ -148,62 +171,112 @@ export function createBrowserAudioOutput(): AudioOutput {
     oscillator.stop(now + spec.duration + 0.02)
   }
 
-  function playMusicStep() {
-    if (!context || !musicGain || musicVolume <= 0 || pauseMode === 'full') {
-      return
+  function getNoiseBuffer() {
+    if (!context) {
+      return null
     }
-    const pattern = MUSIC_PATTERNS[musicStage]
-    const frequency = pattern[musicStep % pattern.length] ?? pattern[0] ?? 220
-    musicStep += 1
-    const pace = musicStage === 'boss' || musicStage === 'crisis' ? 0.34 : 0.52
-    createTone(musicGain, { frequency, duration: pace, gain: 0.12, wave: 'triangle' }, 1)
-    if (musicStage === 'rising' || musicStage === 'surging' || musicStage === 'crisis' || musicStage === 'boss') {
-      createTone(
-        musicGain,
-        { frequency: frequency / 2, duration: 0.16, gain: 0.08, wave: 'sine' },
-        1,
-      )
+    if (noiseBuffer) {
+      return noiseBuffer
     }
+    const length = Math.floor(context.sampleRate * 0.5)
+    noiseBuffer = context.createBuffer(1, length, context.sampleRate)
+    const channel = noiseBuffer.getChannelData(0)
+    let state = 0x6d2b79f5
+    for (let index = 0; index < channel.length; index += 1) {
+      state = Math.imul(state ^ (state >>> 15), state | 1)
+      state ^= state + Math.imul(state ^ (state >>> 7), state | 61)
+      channel[index] = ((state ^ (state >>> 14)) >>> 0) / 0x1_0000_0000 * 2 - 1
+    }
+    return noiseBuffer
   }
 
-  function ensureMusicTimer() {
-    if (musicTimer !== undefined) {
+  function createNoiseBurst(destination: AudioNode, accent: NoiseAccent, volume: number, priority: 'high' | 'normal') {
+    const voiceLimit = priority === 'high' ? 14 : 10
+    if (!context || activeVoices >= voiceLimit || volume <= 0) {
       return
     }
-    musicTimer = window.setInterval(playMusicStep, 560)
-    playMusicStep()
+    const buffer = getNoiseBuffer()
+    if (!buffer) {
+      return
+    }
+    const now = context.currentTime
+    const source = context.createBufferSource()
+    const filter = context.createBiquadFilter()
+    const envelope = context.createGain()
+    source.buffer = buffer
+    filter.type = accent.type
+    filter.frequency.setValueAtTime(accent.filterFrequency, now)
+    filter.Q.setValueAtTime(accent.type === 'bandpass' ? 1.4 : 0.7, now)
+    envelope.gain.setValueAtTime(0.0001, now)
+    envelope.gain.exponentialRampToValueAtTime(Math.max(0.0001, accent.gain * volume), now + 0.004)
+    envelope.gain.exponentialRampToValueAtTime(0.0001, now + accent.duration)
+    source.connect(filter).connect(envelope).connect(destination)
+    activeVoices += 1
+    source.addEventListener('ended', () => {
+      activeVoices = Math.max(0, activeVoices - 1)
+      source.disconnect()
+      filter.disconnect()
+      envelope.disconnect()
+    })
+    source.start(now)
+    source.stop(now + accent.duration + 0.01)
+  }
+
+  function playWardImpact(volume: number) {
+    if (!context || !sfxGain || !wardImpact || activeVoices >= 14 || volume <= 0) return
+    const source = context.createBufferSource()
+    const gain = context.createGain()
+    source.buffer = wardImpact
+    gain.gain.value = volume
+    source.connect(gain).connect(sfxGain)
+    activeVoices += 1
+    source.addEventListener('ended', () => {
+      activeVoices = Math.max(0, activeVoices - 1)
+      source.disconnect()
+      gain.disconnect()
+    }, { once: true })
+    source.start()
   }
 
   return {
     async unlock() {
       if (!context) {
-        context = new AudioContext({ latencyHint: 'interactive' })
-        musicGain = context.createGain()
+        const currentContext = new AudioContext({ latencyHint: 'interactive' })
+        context = currentContext
+        clipRequests = new AbortController()
         sfxGain = context.createGain()
-        musicGain.connect(context.destination)
         sfxGain.connect(context.destination)
+        music = createBattleMusic(context, loadClip)
+        void loadClip(wardImpactUrl).then((buffer) => {
+          if (context === currentContext) wardImpact = buffer
+        })
       }
       await context.resume()
-      ensureMusicTimer()
     },
     setMusic(stage, volume) {
-      musicStage = stage
-      musicVolume = volume
-      musicStep = 0
-      if (context && musicGain) {
-        musicGain.gain.setTargetAtTime(volume, context.currentTime, 0.08)
-      }
-      ensureMusicTimer()
+      music?.setMusic(stage, volume)
     },
     setPauseMode(mode) {
       pauseMode = mode
+      if (context && sfxGain) {
+        sfxGain.gain.setTargetAtTime(mode === 'full' ? 0 : 1, context.currentTime, 0.035)
+      }
     },
     playEffect(cue, volume) {
       if (!sfxGain || pauseMode === 'full') {
         return
       }
+      if (cue === 'spell-blocked') {
+        playWardImpact(volume)
+        return
+      }
+      const priority = soundCuePriority(cue)
       for (const tone of EFFECT_TONES[cue]) {
-        createTone(sfxGain, tone, volume, soundCuePriority(cue))
+        createTone(sfxGain, tone, volume, priority)
+      }
+      const noiseAccent = NOISE_ACCENTS[cue]
+      if (noiseAccent) {
+        createNoiseBurst(sfxGain, noiseAccent, volume, priority)
       }
     },
     vibrate(cue) {
@@ -222,14 +295,16 @@ export function createBrowserAudioOutput(): AudioOutput {
       }
     },
     dispose() {
-      if (musicTimer !== undefined) {
-        window.clearInterval(musicTimer)
-        musicTimer = undefined
-      }
+      music?.dispose()
+      clipRequests?.abort()
       void context?.close()
       context = null
-      musicGain = null
+      music = null
       sfxGain = null
+      noiseBuffer = null
+      wardImpact = null
+      clipRequests = null
+      clips.clear()
     },
   }
 }

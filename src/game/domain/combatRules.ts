@@ -161,8 +161,14 @@ export function shouldSpawnElite(input: EliteSpawnInput): boolean {
   return input.lastEliteSpawnMs === null || input.elapsedMs - input.lastEliteSpawnMs >= 82_500
 }
 
-export function applyEnemyPressure(health: number, enemyCount: number, deltaMs: number): number {
-  return Math.max(0, health - Math.max(0, enemyCount) * Math.max(0, deltaMs) * 0.009)
+// Each contact batch is gated by ordinary hit protection. Keep the original
+// 60 Hz damage per accepted hit and avoid accumulating fractional HP drift.
+const CONTACT_DAMAGE_PER_ENEMY = 0.15
+
+export function applyEnemyPressure(health: number, enemyCount: number): number {
+  if (enemyCount <= 0) return health
+  const remaining = resolveDamage(health, enemyCount * CONTACT_DAMAGE_PER_ENEMY)
+  return Math.round(remaining * 100) / 100
 }
 
 export function resolveDamage(health: number, damage: number): number {

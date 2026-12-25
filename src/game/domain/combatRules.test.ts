@@ -68,9 +68,10 @@ describe('青石岭基础战斗规则', () => {
     expect(getWaveSpawnDirective(180_000, 0)).toMatchObject({ intervalMultiplier: 0.58, burstCount: 2 })
   })
 
-  it('将接触到主角的妖物数量转化为确定的生命损失', () => {
-    expect(applyEnemyPressure(100, 2, 100)).toBeCloseTo(98.2)
-    expect(applyEnemyPressure(1, 3, 100)).toBe(0)
+  it('按当次接触的妖物数量结算固定伤害，生命最低为零', () => {
+    expect(applyEnemyPressure(99.875, 0)).toBe(99.875)
+    expect(applyEnemyPressure(100, 2)).toBe(99.7)
+    expect(applyEnemyPressure(0.4, 3)).toBe(0)
   })
 
   it('伤害不会把妖物生命压低到零以下', () => {

@@ -40,7 +40,7 @@ describe('run record', () => {
   it('persists failed and victorious runs with personal replay metrics', () => {
     const storage = createStorage()
 
-    const first = recordRunResult(storage, createSummary(), 1_700_000_000_000)
+    const first = recordRunResult(storage, createSummary({ finalDamageSource: 'mist-projectile' }), 1_700_000_000_000)
     const second = recordRunResult(storage, createSummary({
       result: 'victory',
       elapsedMs: 180_000,
@@ -69,6 +69,7 @@ describe('run record', () => {
       completedEvents: ['demon-lair', 'lingquan'],
     })
     expect(readRunHistory(storage)).toEqual(second.history)
+    expect(readRunHistory(storage).entries[1]?.finalDamageSource).toBe('mist-projectile')
   })
 
   it('keeps the first victory reward and personal bests beyond the twelve newest runs', () => {

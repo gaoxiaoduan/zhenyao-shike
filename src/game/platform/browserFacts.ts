@@ -1,3 +1,4 @@
+import type { QualityMode } from '../settings/gameSettings'
 import { computeBattleViewport, type BattleViewport } from './viewportPolicy'
 
 export interface BrowserFacts {
@@ -11,6 +12,7 @@ export interface BrowserFactsAdapter {
   getSnapshot(): BrowserFacts
   subscribe(listener: (facts: BrowserFacts) => void): () => void
   setCompactMode(compactMode: boolean): void
+  setQuality(quality: QualityMode): void
   dispose(): void
 }
 
@@ -21,6 +23,7 @@ export interface BrowserFactsEnvironment {
 
 export interface CreateBrowserFactsAdapterOptions {
   readonly compactMode: boolean
+  readonly quality?: QualityMode
   readonly environment?: BrowserFactsEnvironment
 }
 
@@ -33,6 +36,7 @@ export function createBrowserFactsAdapter(options: CreateBrowserFactsAdapterOpti
   const desktopMedia = browserWindow.matchMedia('(hover: hover) and (pointer: fine)')
   const listeners = new Set<(facts: BrowserFacts) => void>()
   let compactMode = options.compactMode
+  let quality = options.quality ?? 'auto'
   let focused = browserDocument.hasFocus?.() ?? true
   let disposed = false
 
@@ -46,6 +50,8 @@ export function createBrowserFactsAdapter(options: CreateBrowserFactsAdapterOpti
         height: browserWindow.innerHeight,
         desktop: desktopMedia.matches,
         compact: compactMode,
+        quality,
+        devicePixelRatio: browserWindow.devicePixelRatio,
       }),
     }
   }
@@ -97,6 +103,13 @@ export function createBrowserFactsAdapter(options: CreateBrowserFactsAdapterOpti
         return
       }
       compactMode = nextCompactMode
+      publish()
+    },
+    setQuality(nextQuality) {
+      if (disposed || quality === nextQuality) {
+        return
+      }
+      quality = nextQuality
       publish()
     },
     dispose() {

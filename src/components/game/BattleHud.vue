@@ -23,47 +23,53 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 
 <template>
   <div class="battle-hud pointer-events-none absolute inset-0 z-20" :class="{ 'battle-hud--compact': props.compact }" aria-label="战斗信息">
-    <section class="battle-hud__vitals" aria-label="主角状态">
-      <div class="battle-hud__vitals-heading">
-        <strong>陈砺安 · Lv.{{ snapshot?.level ?? 1 }}</strong>
-        <span>{{ snapshot?.health ?? 100 }} / {{ snapshot?.maxHealth ?? 100 }}</span>
-      </div>
-      <div
-        class="battle-hud__bar battle-hud__bar--health"
-        role="progressbar"
-        aria-label="生命"
-        :aria-valuenow="snapshot?.health ?? 100"
-        :aria-valuemax="snapshot?.maxHealth ?? 100"
-      >
-        <i :style="{ width: `${Math.max(0, Math.min(100, ((snapshot?.health ?? 100) / (snapshot?.maxHealth ?? 100)) * 100))}%` }" />
-      </div>
-      <div
-        class="battle-hud__bar battle-hud__bar--experience"
-        role="progressbar"
-        aria-label="灵蕴"
-        :aria-valuenow="snapshot?.experience ?? 0"
-        :aria-valuemax="snapshot?.experienceToNextLevel ?? 1"
-      >
-        <i :style="{ width: `${Math.max(0, Math.min(100, ((snapshot?.experience ?? 0) / (snapshot?.experienceToNextLevel ?? 1)) * 100))}%` }" />
-      </div>
-    </section>
+    <div class="battle-hud__status">
+      <section class="battle-hud__vitals" aria-label="主角状态">
+        <div class="battle-hud__vitals-heading">
+          <strong>陈砺安 · Lv.{{ snapshot?.level ?? 1 }}</strong>
+          <span aria-label="当前生命">{{ snapshot?.health ?? 100 }} <em>/</em> {{ snapshot?.maxHealth ?? 100 }}</span>
+        </div>
+        <div
+          class="battle-hud__bar battle-hud__bar--health"
+          role="progressbar"
+          aria-label="生命"
+          :aria-valuenow="snapshot?.health ?? 100"
+          :aria-valuemax="snapshot?.maxHealth ?? 100"
+        >
+          <i :style="{ width: `${Math.max(0, Math.min(100, ((snapshot?.health ?? 100) / (snapshot?.maxHealth ?? 100)) * 100))}%` }" />
+        </div>
+        <div
+          class="battle-hud__bar battle-hud__bar--experience"
+          role="progressbar"
+          aria-label="灵蕴"
+          :aria-valuenow="snapshot?.experience ?? 0"
+          :aria-valuemax="snapshot?.experienceToNextLevel ?? 1"
+        >
+          <i :style="{ width: `${Math.max(0, Math.min(100, ((snapshot?.experience ?? 0) / (snapshot?.experienceToNextLevel ?? 1)) * 100))}%` }" />
+        </div>
+        <div class="battle-hud__bar-labels"><span>生命</span><span>灵蕴</span></div>
+      </section>
 
-    <section v-if="snapshot?.boss && snapshot.boss.phase !== 'defeated'" class="battle-hud__boss" aria-label="妖王生命">
-      <div class="battle-hud__boss-heading">
-        <strong>{{ snapshot.boss.name }}</strong>
-        <span>{{ snapshot.boss.phase === 'enraged' ? '狂月' : snapshot.boss.phase === 'arrival' ? '降临' : '决战' }}</span>
-      </div>
-      <div class="battle-hud__boss-bar" role="progressbar" aria-label="啸月狼王生命" :aria-valuenow="snapshot.boss.health" :aria-valuemax="snapshot.boss.maxHealth">
-        <i :style="{ width: `${Math.max(0, Math.min(100, (snapshot.boss.health / snapshot.boss.maxHealth) * 100))}%` }" />
-        <b :style="{ left: `${(snapshot.boss.enragedThreshold / snapshot.boss.maxHealth) * 100}%` }" />
-      </div>
-      <small v-if="snapshot.boss.breachRemainingMs">妖王破绽 · {{ (snapshot.boss.breachRemainingMs / 1000).toFixed(1) }} 秒</small>
-    </section>
+      <section v-if="snapshot?.boss && snapshot.boss.phase !== 'defeated'" class="battle-hud__boss" :class="{ 'battle-hud__boss--enraged': snapshot.boss.phase === 'enraged' }" aria-label="妖王生命">
+        <div class="battle-hud__boss-heading">
+          <strong><span class="battle-hud__boss-mark" aria-hidden="true">月</span>{{ snapshot.boss.name }}</strong>
+          <span class="battle-hud__boss-meta">
+            <span class="battle-hud__boss-phase">{{ snapshot.boss.phase === 'enraged' ? '狂月' : snapshot.boss.phase === 'arrival' ? '降临' : '决战' }}</span>
+            <span class="battle-hud__boss-hp">{{ Math.ceil(snapshot.boss.health) }}/{{ snapshot.boss.maxHealth }}</span>
+          </span>
+        </div>
+        <div class="battle-hud__boss-bar" role="progressbar" aria-label="啸月狼王生命" :aria-valuenow="snapshot.boss.health" :aria-valuemax="snapshot.boss.maxHealth">
+          <i :style="{ width: `${Math.max(0, Math.min(100, (snapshot.boss.health / snapshot.boss.maxHealth) * 100))}%` }" />
+          <b :style="{ left: `${(snapshot.boss.enragedThreshold / snapshot.boss.maxHealth) * 100}%` }" />
+        </div>
+        <small v-if="snapshot.boss.breachRemainingMs" class="battle-hud__boss-breach"><span aria-hidden="true">◆</span>妖王破绽 · {{ (snapshot.boss.breachRemainingMs / 1000).toFixed(1) }} 秒</small>
+      </section>
+    </div>
 
     <aside v-if="!props.compact" class="battle-hud__wing battle-hud__wing--left">
       <div class="battle-hud__eyebrow-row">
-        <p class="battle-hud__eyebrow">本局构筑</p>
-        <span>{{ snapshot?.artifacts.length ?? 0 }} / 4</span>
+        <p class="battle-hud__eyebrow"><span class="battle-hud__eyebrow-mark" aria-hidden="true">◆</span>本局构筑</p>
+        <span class="battle-hud__slot-count">{{ snapshot?.artifacts.length ?? 0 }} <em>/</em> 4</span>
       </div>
       <div v-if="snapshot?.artifacts.length" class="battle-hud__artifacts">
         <div v-for="artifact in snapshot.artifacts" :key="artifact.id" class="battle-hud__artifact">
@@ -78,15 +84,10 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
     </aside>
 
     <aside v-if="!props.compact" class="battle-hud__wing battle-hud__wing--right">
-      <div class="battle-hud__eyebrow-row">
-        <p class="battle-hud__eyebrow">青石岭历练</p>
-        <span>第 {{ snapshot?.level ?? 1 }} 境</span>
-      </div>
-      <strong class="battle-hud__stage">{{ snapshot?.stageLabel ?? '整备中' }}</strong>
+      <strong v-if="!snapshot?.boss" class="battle-hud__stage">{{ snapshot?.stageLabel ?? '整备中' }}</strong>
       <dl class="battle-hud__stats">
         <div><dt>时间</dt><dd>{{ formatElapsedTime(snapshot?.elapsedMs ?? 0) }}</dd></div>
         <div><dt>妖物</dt><dd>{{ snapshot?.enemyCount ?? 0 }}</dd></div>
-        <div><dt>境进</dt><dd>Lv.{{ snapshot?.level ?? 1 }}</dd></div>
       </dl>
       <div v-if="snapshot?.eliteCount" class="battle-hud__elite" aria-live="polite">
         <span><strong>精英威胁 × {{ snapshot.eliteCount }}</strong><small>场内生命条</small></span>
@@ -99,22 +100,22 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
           aria-valuemax="100"
         ><i :style="{ width: `${snapshot.weakestEliteHealthPercent ?? 0}%` }" /></div>
       </div>
-      <div class="battle-hud__spell">
+      <div class="battle-hud__spell" :class="{ 'battle-hud__spell--ready': !snapshot?.spellCooldownMs, 'battle-hud__spell--shielded': !!snapshot?.spellShieldRemainingMs }">
         <div class="battle-hud__spell-icon" :class="{ 'battle-hud__spell-icon--ready': !snapshot?.spellCooldownMs }" :style="{ '--spell-cooldown': `${spellCooldownRatio * 100}%`, '--shield-progress': `${shieldRatio * 100}%` }">
           <ArtifactIcon id="protective-spell" label="玄光护身诀" />
           <span v-if="snapshot?.spellCooldownMs" class="battle-hud__spell-mask" aria-hidden="true" />
           <span v-if="snapshot?.spellShieldRemainingMs" class="battle-hud__shield-ring" aria-hidden="true" />
         </div>
-        <span>
+        <span class="battle-hud__spell-copy">
           <strong>玄光护身诀</strong>
           <small :class="{ 'battle-hud__spell-status--ready': !snapshot?.spellShieldRemainingMs && !snapshot?.spellCooldownMs }">{{ snapshot?.spellShieldRemainingMs ? `护盾 ${Math.ceil(snapshot.spellShieldRemainingMs / 100) / 10}s` : snapshot?.spellCooldownMs ? `${Math.ceil(snapshot.spellCooldownMs / 1000)} 秒` : '可施放' }}</small>
         </span>
-        <kbd>{{ spellKey }}</kbd>
+        <kbd aria-label="术法快捷键">{{ spellKey }}</kbd>
       </div>
       <div v-if="snapshot?.hitProtectionRemainingMs" class="battle-hud__protection">受击保护 · {{ (snapshot.hitProtectionRemainingMs / 1000).toFixed(1) }} 秒</div>
     </aside>
 
-    <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan' }" aria-live="polite">
+    <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan', 'battle-hud__event--travel': snapshot.battlefieldEvent.phase === 'travel' }" aria-label="战场事件" aria-live="polite">
       <div class="battle-hud__event-heading"><strong>{{ snapshot.battlefieldEvent.name }}</strong><span>{{ snapshot.battlefieldEvent.phase === 'travel' ? '前往' : snapshot.battlefieldEvent.phase === 'guiding' ? '引导中' : '战斗中' }}</span></div>
       <p>{{ snapshot.battlefieldEvent.objective }}</p>
       <div class="battle-hud__event-bar"><i :style="{ width: `${eventProgress * 100}%` }" /></div>
@@ -142,12 +143,19 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
   pointer-events: none;
 }
 
-.battle-hud__vitals {
+.battle-hud__status {
   position: absolute;
   top: max(0.8rem, env(safe-area-inset-top));
   left: 50%;
-  width: min(24rem, calc(100% - 18rem));
-  min-width: 15rem;
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  width: min(27rem, 62%);
+  transform: translateX(-50%);
+}
+
+.battle-hud__vitals {
+  width: min(22rem, 100%);
   border: 1px solid var(--hud-line);
   border-top-color: rgb(245 216 138 / 0.52);
   border-radius: 0.35rem;
@@ -155,12 +163,14 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
   padding: 0.55rem 0.7rem;
   color: #f5f5f4;
   box-shadow: var(--ui-shadow), inset 0 1px rgb(255 255 255 / 0.06);
-  transform: translateX(-50%);
   backdrop-filter: blur(10px);
 }
 
 .battle-hud__vitals-heading { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 0.4rem; font-size: 0.68rem; }
 .battle-hud__vitals-heading span { color: #fdba74; font-family: ui-monospace, monospace; }
+.battle-hud__vitals-heading em,
+.battle-hud__slot-count em { color: rgb(245 216 138 / 0.42); font-style: normal; }
+.battle-hud__bar-labels { display: flex; justify-content: space-between; margin-top: 0.28rem; color: rgb(231 229 228 / 0.74); font-size: 0.57rem; }
 .battle-hud__bar { position: relative; height: 0.36rem; overflow: hidden; border: 1px solid rgb(255 255 255 / 0.05); background: rgb(0 0 0 / 0.55); }
 .battle-hud__bar + .battle-hud__bar { margin-top: 0.22rem; }
 .battle-hud__bar i { display: block; height: 100%; transition: width 120ms linear; }
@@ -168,26 +178,28 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 .battle-hud__bar--experience i { background: linear-gradient(90deg, #3f8c68, #6ee7b7); }
 
 .battle-hud__boss {
-  position: absolute;
-  top: max(5.1rem, calc(env(safe-area-inset-top) + 4.4rem));
-  left: 50%;
-  width: min(31rem, calc(100% - 22rem));
-  min-width: 18rem;
+  width: 100%;
   border: 1px solid rgb(216 180 254 / 0.42);
   border-radius: 0.35rem;
   background: linear-gradient(135deg, rgb(31 16 43 / 0.9), rgb(19 10 28 / 0.86));
   padding: 0.55rem 0.7rem;
   color: #fef3c7;
   box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.38), inset 0 1px rgb(255 255 255 / 0.05);
-  transform: translateX(-50%);
 }
 
-.battle-hud__boss-heading { display: flex; justify-content: space-between; font-size: 0.72rem; }
-.battle-hud__boss-heading span { color: #fda4af; font-size: 0.62rem; }
+.battle-hud__boss-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.78rem; }
+.battle-hud__boss-heading strong { display: flex; align-items: center; gap: 0.4rem; }
+.battle-hud__boss-meta { display: flex; align-items: center; gap: 0.55rem; white-space: nowrap; }
+.battle-hud__boss-phase { color: #fda4af; font-size: 0.68rem; }
+.battle-hud__boss-hp { color: #e9d5ff; font-family: ui-monospace, monospace; font-size: 0.62rem; }
+.battle-hud__boss-mark { display: grid; width: 1rem; height: 1rem; place-items: center; border: 1px solid rgb(216 180 254 / 0.5); border-radius: 50%; color: #e9d5ff; font-size: 0.58rem; letter-spacing: 0; }
+.battle-hud__boss--enraged { border-color: rgb(248 113 113 / 0.68); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.38), 0 0 1.4rem rgb(239 68 68 / 0.16), inset 0 1px rgb(255 255 255 / 0.05); }
 .battle-hud__boss-bar { position: relative; height: 0.6rem; margin-top: 0.35rem; overflow: hidden; background: rgb(0 0 0 / 0.65); }
 .battle-hud__boss-bar i { display: block; height: 100%; background: linear-gradient(90deg, #c084fc, #f87171); transition: width 120ms linear; }
 .battle-hud__boss-bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: #fef08a; box-shadow: 0 0 0.4rem #fef08a; }
 .battle-hud__boss small { display: block; margin-top: 0.3rem; color: #fef08a; font-size: 0.6rem; }
+.battle-hud__boss-breach { text-shadow: 0 0 0.65rem rgb(254 240 138 / 0.45); }
+.battle-hud__boss-breach span { margin-right: 0.25rem; color: #fde68a; }
 
 .battle-hud__wing {
   position: absolute;
@@ -224,6 +236,7 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 
 .battle-hud__wing--right {
   right: max(0.75rem, env(safe-area-inset-right));
+  width: clamp(12.5rem, 16vw, 14rem);
   border-right: 2px solid rgb(225 190 102 / 0.6);
 }
 
@@ -234,6 +247,8 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
   font-weight: 800;
   letter-spacing: 0.24em;
 }
+.battle-hud__eyebrow-mark { display: inline-block; margin-right: 0.32rem; color: #f5d88a; font-size: 0.55rem; letter-spacing: 0; }
+.battle-hud__slot-count { font-family: ui-monospace, monospace; }
 
 .battle-hud__eyebrow-row {
   display: flex;
@@ -261,8 +276,11 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
   gap: 0.65rem;
 }
 
-.battle-hud__spell-icon { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 0.4rem; }
+.battle-hud__spell-icon { position: relative; display: grid; place-items: center; flex: 0 0 2.4rem; width: 2.4rem; height: 2.4rem; border-radius: 0.4rem; }
 .battle-hud__spell-icon--ready { filter: drop-shadow(0 0 0.5rem rgb(125 211 252 / 0.6)); }
+.battle-hud__spell--ready { border-top-color: rgb(167 243 208 / 0.25); }
+.battle-hud__spell--shielded { background: linear-gradient(90deg, rgb(125 211 252 / 0.08), transparent); }
+.battle-hud__spell-copy { min-width: 0; }
 .battle-hud__spell-mask { position: absolute; inset: 0; border-radius: 0.4rem; background: conic-gradient(rgb(8 16 13 / 0.78) var(--spell-cooldown), transparent 0); pointer-events: none; }
 .battle-hud__shield-ring { position: absolute; inset: -0.25rem; border: 2px solid #bae6fd; border-radius: 0.55rem; opacity: 0.9; transform: rotate(-90deg); clip-path: polygon(0 0, var(--shield-progress) 0, var(--shield-progress) 100%, 0 100%); pointer-events: none; }
 .battle-hud__protection { margin-top: 0.45rem; color: #bae6fd; font-size: 0.6rem; text-align: right; }
@@ -281,6 +299,7 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
   backdrop-filter: blur(8px);
   box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.32), inset 0 1px rgb(255 255 255 / 0.04);
 }
+.battle-hud__event--travel { border-style: dashed; }
 .battle-hud__event--fountain { border-color: rgb(103 232 249 / 0.35); background: rgb(7 30 34 / 0.9); color: #cffafe; }
 .battle-hud__event-heading { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem; }
 .battle-hud__event-heading span { color: #fda4af; font-size: 0.6rem; }
@@ -291,25 +310,16 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 .battle-hud__event--fountain .battle-hud__event-bar i { background: linear-gradient(90deg, #22d3ee, #a7f3d0); }
 .battle-hud__event small { display: block; margin-top: 0.3rem; color: rgb(254 226 226 / 0.7); font-size: 0.57rem; }
 
-.battle-hud--compact .battle-hud__vitals {
+.battle-hud--compact .battle-hud__status {
   top: max(0.6rem, env(safe-area-inset-top));
   left: max(0.6rem, env(safe-area-inset-left));
-  width: min(15rem, calc(100% - 1.2rem));
-  min-width: 0;
-  padding: 0.42rem 0.55rem;
+  width: min(15rem, calc(100% - 9rem));
   transform: none;
 }
 
 .battle-hud--compact .battle-hud__vitals-heading { margin-bottom: 0.28rem; font-size: 0.62rem; }
-.battle-hud--compact .battle-hud__boss {
-  top: max(13rem, calc(env(safe-area-inset-top) + 12.6rem));
-  right: max(0.6rem, env(safe-area-inset-right));
-  left: auto;
-  width: min(16rem, calc(100% - 18rem));
-  min-width: 0;
-  padding: 0.42rem 0.55rem;
-  transform: none;
-}
+.battle-hud--compact .battle-hud__vitals,
+.battle-hud--compact .battle-hud__boss { padding: 0.42rem 0.55rem; }
 .battle-hud--compact .battle-hud__event { bottom: max(0.6rem, env(safe-area-inset-bottom)); width: min(22rem, calc(100% - 1.2rem)); }
 
 .battle-hud__artifact strong,
@@ -345,7 +355,7 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 
 .battle-hud__stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.35rem;
   margin: 0.8rem 0;
 }
@@ -408,17 +418,10 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
     display: none;
   }
 
-  .battle-hud__vitals {
+  .battle-hud__status {
     left: max(0.75rem, env(safe-area-inset-left));
-    width: min(20rem, calc(100% - 9rem));
-    min-width: 0;
+    width: min(16rem, calc(100% - 10rem));
     transform: none;
-  }
-
-  .battle-hud__boss {
-    top: max(13rem, calc(env(safe-area-inset-top) + 12.6rem));
-    width: calc(100% - 1.5rem);
-    min-width: 0;
   }
 
   .battle-hud__event { bottom: 7rem; }

@@ -3,7 +3,9 @@ import {
   applyUpgradeChoice,
   ARTIFACT_DEFINITIONS,
   createArtifactInventory,
+  getArtifactStats,
   type ArtifactInventory,
+  type ArtifactStats,
   type UpgradeDraftChoice,
 } from '../domain/artifactInventory'
 import {
@@ -12,12 +14,20 @@ import {
   type ArtifactBuildState,
 } from '../domain/artifactBuild'
 import { createInputIntent } from '../domain/inputIntent'
-import type { BattleViewport } from '../platform/viewportPolicy'
+import type { DemonLairState } from '../domain/qingshiEventsAndTerrain'
+import { createRunProgress, GROWTH_PHASE_DURATION_MS, type RunProgress } from '../domain/runProgress'
+import { WOLF_KING_INTRO_DURATION_MS, type WolfKingEncounter } from '../domain/wolfKingRules'
+import { computeBattleViewport } from '../platform/viewportPolicy'
+import type { BattleRuntimeOutput } from '../session/GameSession'
 import { createBattleRuntimeAdapter, QingShiRidgeScene } from './createBattleSession'
 
 vi.mock('phaser', () => ({
   Scene: class Scene {},
-  Math: { Between: (min: number) => min },
+  Math: {
+    Between: (min: number) => min,
+    Clamp: (value: number, min: number, max: number) => Math.min(max, Math.max(min, value)),
+    Distance: { Between: (x1: number, y1: number, x2: number, y2: number) => Math.hypot(x2 - x1, y2 - y1) },
+  },
 }))
 
 function createScene() {
@@ -32,10 +42,43 @@ function createScene() {
     setInputIntent: vi.fn(),
     castSpell: vi.fn(),
     resizeViewport: vi.fn(),
-    setCompactRadar: vi.fn(),
     setReducedMotion: vi.fn(),
     setPaused: vi.fn(),
   }
+}
+
+function createProjectileScene() {
+  const scene = new QingShiRidgeScene(
+    () => undefined,
+    computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+    false,
+    7301,
+    1,
+  )
+  Object.assign(scene, {
+    cameras: { main: { worldView: { x: 0, y: 0, width: 800, height: 400 } } },
+    createEnemySprite: vi.fn(),
+    releaseEnemySprite: vi.fn(),
+  })
+  const state = scene as unknown as {
+    player: { x: number; y: number }
+    enemies: Array<{ x: number; y: number; health: number; radius: number }>
+    projectiles: Array<{ x: number; velocityX: number; velocityY: number }>
+    spirits: Array<{ value: number }>
+    demonLair: DemonLairState
+    spawnEnemy(id: 'qing-shi-ridge-wood-wolf'): void
+    findNearestCombatTarget(): unknown
+    fireFlyingSword(stats: ArtifactStats): void
+    fireThunderTalisman(stats: ArtifactStats): void
+    fireWindBlades(stats: ArtifactStats, artifactId: 'liu-guang-jian-yi'): void
+    updateProjectiles(stepMs: number): void
+  }
+  Object.assign(state.player, { x: 128, y: 128 })
+  function addWolf(x: number, y: number) {
+    state.spawnEnemy('qing-shi-ridge-wood-wolf')
+    return Object.assign(state.enemies.at(-1)!, { x, y })
+  }
+  return { state, addWolf }
 }
 
 describe('Phaser battle runtime adapter', () => {
@@ -45,16 +88,14 @@ describe('Phaser battle runtime adapter', () => {
       scale: { setGameSize: vi.fn() },
       destroy: vi.fn(),
     }
-    const runtime = createBattleRuntimeAdapter(scene, game, 2)
-    const viewport: BattleViewport = {
-      aspectRatio: 16 / 9,
-      internalWidth: 1280,
-      internalHeight: 720,
+    const runtime = createBattleRuntimeAdapter(scene, game)
+    const viewport = computeBattleViewport({
+      width: 1280,
+      height: 720,
+      desktop: true,
       compact: true,
-      requiresOrientation: false,
-      requiresLargerWindow: false,
-      hasInformationWings: false,
-    }
+      devicePixelRatio: 2,
+    })
 
     runtime.selectInitialArtifact('qing-feng-jian-xia')
     runtime.selectUpgrade('upgrade-choice')
@@ -80,21 +121,40 @@ describe('Phaser battle runtime adapter', () => {
     expect(scene.setInputIntent).toHaveBeenCalledWith(createInputIntent({ moveX: 1 }))
     expect(scene.castSpell).toHaveBeenCalledOnce()
     expect(game.scale.setGameSize).toHaveBeenCalledWith(2560, 1440)
-    expect(scene.resizeViewport).toHaveBeenCalledWith(1280, 720)
-    expect(scene.setCompactRadar).toHaveBeenCalledWith(true)
+    expect(scene.resizeViewport).toHaveBeenCalledWith(viewport)
     expect(scene.setReducedMotion).toHaveBeenCalledWith(true)
     expect(scene.setPaused).toHaveBeenCalledWith(true)
     expect(game.destroy).toHaveBeenCalledWith(true)
+  })
+
+  it('keeps the same camera coverage when mobile render quality changes', () => {
+    const phone = { width: 843, height: 389, desktop: false, devicePixelRatio: 3 }
+    const autoViewport = computeBattleViewport({ ...phone, quality: 'auto' })
+    const smoothViewport = computeBattleViewport({ ...phone, quality: 'smooth' })
+    const scene = new QingShiRidgeScene(() => undefined, autoViewport, false, 7301, 1)
+    const camera = {
+      setSize: vi.fn(),
+      setZoom: vi.fn<(x: number, y: number) => void>(),
+      centerOn: vi.fn(),
+    }
+    Object.assign(scene, { cameras: { main: camera } })
+
+    scene.resizeViewport(autoViewport)
+    scene.resizeViewport(smoothViewport)
+
+    expect(camera.setSize).toHaveBeenNthCalledWith(1, 1265, 584)
+    expect(camera.setSize).toHaveBeenNthCalledWith(2, 843, 389)
+    const [autoZoomX, autoZoomY] = camera.setZoom.mock.calls[0]!
+    const [smoothZoomX, smoothZoomY] = camera.setZoom.mock.calls[1]!
+    expect(1265 / autoZoomX).toBeCloseTo(843 / smoothZoomX, 8)
+    expect(584 / autoZoomY).toBeCloseTo(389 / smoothZoomY, 8)
   })
 
   it('publishes an ascension request when the final upgrade creates a recipe', () => {
     const outputs: Array<{ type: string }> = []
     const scene = new QingShiRidgeScene(
       (output) => outputs.push(output),
-      1,
-      false,
-      1280,
-      720,
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
       false,
       7301,
       1,
@@ -145,13 +205,214 @@ describe('Phaser battle runtime adapter', () => {
     expect(outputs).toContainEqual(expect.objectContaining({ type: 'ascension-requested' }))
   })
 
+  it('recalls all spirits and resolves each upgrade and ascension before the wolf king arrives', () => {
+    const outputs: BattleRuntimeOutput[] = []
+    const scene = new QingShiRidgeScene(
+      (output) => outputs.push(output),
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7301,
+      1,
+    )
+    const state = scene as unknown as {
+      build: ArtifactBuildState
+      progress: RunProgress
+      player: { x: number; y: number }
+      spirits: Array<{ x: number; y: number; value: number }>
+      boss?: WolfKingEncounter
+      bossStartedPresentationElapsedMs: number | null
+      presentationElapsedMs: number
+    }
+    const image = { setDisplaySize: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() }
+    Object.assign(scene, {
+      add: { image: vi.fn().mockReturnValue(image) },
+      movePlayer: vi.fn(),
+      updateCamera: vi.fn(),
+      updateHudText: vi.fn(),
+      renderBattlefield: vi.fn(),
+    })
+    let inventory = applyUpgradeChoice(createArtifactInventory('qing-feng-jian-xia'), 'si-xiang-zhen-qi')
+    for (let level = 1; level < 5; level += 1) {
+      inventory = applyUpgradeChoice(inventory, 'qing-feng-jian-xia')
+      inventory = applyUpgradeChoice(inventory, 'si-xiang-zhen-qi')
+    }
+    state.build = { ...state.build, inventory, decision: null }
+    state.progress = { ...createRunProgress(), elapsedMs: GROWTH_PHASE_DURATION_MS - 50 }
+    state.spirits = [
+      { ...state.player, value: 20 },
+      { ...state.player, value: 20 },
+      { x: state.player.x + 250, y: state.player.y, value: 15 },
+    ]
+
+    scene.update(0, 50)
+
+    expect(state.spirits).toHaveLength(1)
+    expect(state.build.decision).toBeNull()
+    expect(state.boss).toBeUndefined()
+
+    scene.update(0, 50)
+    scene.update(0, 50)
+
+    expect(state.spirits).toHaveLength(0)
+    expect(state.progress.level).toBe(3)
+    expect(state.build.pendingLevelUps).toBe(2)
+    const pausedAt = state.presentationElapsedMs
+    for (let index = 0; index < 2; index += 1) {
+      scene.update(0, 50)
+      const decision = state.build.decision
+      if (decision?.type !== 'upgrade') throw new Error('Expected a pending upgrade from the recalled spirits')
+      scene.selectUpgrade(decision.choices[0]!.choiceId)
+    }
+    scene.update(0, 50)
+    const ascension = state.build.decision
+    if (ascension?.type !== 'ascension') throw new Error('Expected the final upgrade to offer an ascension')
+    expect(state.bossStartedPresentationElapsedMs).toBeNull()
+    expect(state.presentationElapsedMs).toBe(pausedAt)
+    expect(outputs).not.toContainEqual({
+      type: 'effect',
+      effect: { type: 'audio', intent: { type: 'music', stage: 'boss' } },
+    })
+
+    scene.selectAscension(ascension.choices[0]!.choiceId)
+    scene.update(0, 50)
+
+    expect(state.boss?.phase).toBe('arrival')
+    expect(state.boss?.introRemainingMs).toBe(WOLF_KING_INTRO_DURATION_MS)
+    expect(state.bossStartedPresentationElapsedMs).toBe(state.presentationElapsedMs)
+    expect(outputs).toContainEqual({
+      type: 'effect',
+      effect: { type: 'audio', intent: { type: 'music', stage: 'boss' } },
+    })
+  })
+
+  it('targets the buffered camera corner off center and resolves equal distances in spawn order', () => {
+    const { state, addWolf } = createProjectileScene()
+    const corner = addWolf(840, 420)
+    addWolf(128, 421)
+    expect(state.findNearestCombatTarget()).toBe(corner)
+
+    const first = addWolf(160, 128)
+    addWolf(96, 128)
+    expect(state.findNearestCombatTarget()).toBe(first)
+  })
+
+  it('aims the sword wings at the nearest threat and strikes up to three distinct targets per blade', () => {
+    const { state, addWolf } = createProjectileScene()
+    const stats = getArtifactStats('liu-guang-jian-yi', 1)
+    const first = addWolf(138, 148)
+    const second = addWolf(138, 148)
+    first.health = stats.damage * 2
+    second.health = stats.damage * 2
+    state.fireWindBlades(stats, 'liu-guang-jian-yi')
+
+    expect(state.projectiles).toHaveLength(6)
+    const blade = state.projectiles[0]!
+    expect(blade.velocityY).toBeCloseTo(2 * blade.velocityX)
+    expect(state.projectiles[3]!.velocityX).toBeCloseTo(-blade.velocityX)
+    state.projectiles.length = 1
+    state.updateProjectiles(50)
+    state.updateProjectiles(16)
+
+    expect([first.health, second.health]).toEqual([stats.damage, stats.damage])
+    expect(state.projectiles).toHaveLength(1)
+
+    const third = addWolf(148, 168)
+    const fourth = addWolf(148, 168)
+    const fourthHealth = fourth.health
+    state.updateProjectiles(16)
+
+    expect(third.health).toBe(0)
+    expect(fourth.health).toBe(fourthHealth)
+    expect(state.enemies).toEqual([first, second, fourth])
+    expect(state.projectiles).toHaveLength(0)
+  })
+
+  it('applies deaths and cross-cell knockback before later swords in the same frame', () => {
+    const { state, addWolf } = createProjectileScene()
+    const stats = getArtifactStats('qing-feng-jian-xia', 1)
+    addWolf(127, 128).health = stats.damage
+    const survivor = addWolf(127, 128)
+    const initialHealth = survivor.health
+    state.fireFlyingSword(stats)
+    const sword = state.projectiles[0]!
+    // The third sword only reaches the wolf after the second pushes it across x=128.
+    sword.x = 112
+    state.projectiles.push({ ...sword }, { ...sword, x: 152 })
+
+    state.updateProjectiles(0)
+
+    expect(state.enemies).toEqual([survivor])
+    expect(survivor.health).toBe(initialHealth - 2 * stats.damage)
+    expect(state.spirits.map((spirit) => spirit.value)).toEqual([1])
+    expect(state.projectiles).toHaveLength(0)
+  })
+
+  it('waits for thunder contact and damages every target up to the blast edge, including the lair', () => {
+    const { state, addWolf } = createProjectileScene()
+    const stats = getArtifactStats('lei-zhuan-fu-ce', 2)
+    const target = addWolf(202, 128)
+    const impactX = target.x - target.radius - 12
+    const edgeX = impactX + stats.aoeRadius + target.radius
+    addWolf(edgeX, 128)
+    const outside = addWolf(edgeX + 1, 128)
+    const initialHealth = outside.health
+    state.demonLair = {
+      ...state.demonLair,
+      active: true,
+      phase: 'battle',
+      x: impactX + stats.aoeRadius + state.demonLair.radius,
+      y: 128,
+    }
+    state.fireThunderTalisman(stats)
+    const talisman = state.projectiles[0]!
+    talisman.x = impactX - 1
+    state.updateProjectiles(0)
+
+    expect(state.projectiles).toHaveLength(1)
+    expect(target.health).toBe(initialHealth)
+    talisman.x = impactX
+    state.updateProjectiles(0)
+
+    expect(state.enemies).toEqual([outside])
+    expect(outside.health).toBe(initialHealth)
+    expect(state.spirits.map((spirit) => spirit.value)).toEqual([1, 1])
+    expect(state.demonLair.health).toBe(state.demonLair.maxHealth - stats.damage)
+    expect(state.projectiles).toHaveLength(0)
+  })
+
+  it('merges nearby spirit visuals while preserving each pickup value', () => {
+    const scene = new QingShiRidgeScene(
+      () => undefined,
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7301,
+      1,
+    )
+    const state = scene as unknown as {
+      spirits: Array<{ x: number; y: number; value: number }>
+      spiritClusters: Array<{ x: number; y: number; value: number; count: number }>
+      rebuildSpiritClusters(): void
+    }
+    state.spirits = [
+      { x: 100, y: 100, value: 1 },
+      { x: 112, y: 108, value: 1 },
+      { x: 126, y: 104, value: 6 },
+      { x: 310, y: 310, value: 1 },
+    ]
+
+    state.rebuildSpiritClusters()
+
+    expect(state.spirits).toHaveLength(4)
+    expect(state.spiritClusters).toHaveLength(2)
+    expect(state.spiritClusters).toContainEqual(expect.objectContaining({ count: 3, value: 8 }))
+    expect(state.spiritClusters).toContainEqual(expect.objectContaining({ count: 1, value: 1 }))
+  })
+
   it('uses one fixed presentation seed for accelerated acceptance runs', () => {
+    const viewport = computeBattleViewport({ width: 1280, height: 720, desktop: true })
     const first = new QingShiRidgeScene(
       () => undefined,
-      1,
-      false,
-      1280,
-      720,
+      viewport,
       false,
       11,
       30,
@@ -164,10 +425,7 @@ describe('Phaser battle runtime adapter', () => {
     }
     const second = new QingShiRidgeScene(
       () => undefined,
-      1,
-      false,
-      1280,
-      720,
+      viewport,
       false,
       99_999,
       30,

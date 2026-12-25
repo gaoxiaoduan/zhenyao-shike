@@ -49,6 +49,7 @@ function createBrowserFactsAdapter(initial: BrowserFacts) {
       }
     },
     setCompactMode: vi.fn(),
+    setQuality: vi.fn(),
     dispose: vi.fn(),
   }
   return {
@@ -163,6 +164,21 @@ describe('一局会话 external seam', () => {
     expect(runtime.setPaused).toHaveBeenNthCalledWith(2, false)
     expect(runtime.setInputIntent).toHaveBeenLastCalledWith(createInputIntent())
     expect(snapshots.at(-1)?.pause).toEqual({ active: false, presentation: null })
+  })
+
+  it('在逻辑视野保持相同时更新移动设备的画布尺寸', () => {
+    const { session, runtime } = createSession()
+    const mobile = { desktop: false, devicePixelRatio: 3 }
+    const largeViewport = computeBattleViewport({ ...mobile, width: 844, height: 390 })
+    const smallViewport = computeBattleViewport({ ...mobile, width: 422, height: 195 })
+    expect(smallViewport.internalWidth).toBe(largeViewport.internalWidth)
+    expect(smallViewport.internalHeight).toBe(largeViewport.internalHeight)
+
+    session.setBrowserFacts({ ...standardBrowserFacts, viewport: largeViewport })
+    session.setBrowserFacts({ ...standardBrowserFacts, viewport: smallViewport })
+
+    expect(runtime.resize).toHaveBeenNthCalledWith(1, largeViewport)
+    expect(runtime.resize).toHaveBeenNthCalledWith(2, smallViewport)
   })
 
   it('小窗失焦会暂停并在回焦后等待主动确认', () => {
@@ -548,12 +564,8 @@ describe('一局会话 external seam', () => {
   it('把尺寸和输入挂起事实纳入同一暂停所有权，并按解除顺序恢复', () => {
     const { session, snapshots, runtime } = createSession()
     const tooSmallPortrait = {
-      aspectRatio: 1,
-      internalWidth: 540,
-      internalHeight: 960,
-      requiresOrientation: true,
+      ...computeBattleViewport({ width: 390, height: 844, desktop: false }),
       requiresLargerWindow: true,
-      hasInformationWings: false,
     }
 
     session.setBrowserFacts({ ...standardBrowserFacts, viewport: tooSmallPortrait })
@@ -576,23 +588,9 @@ describe('一局会话 external seam', () => {
 
     session.setBrowserFacts({
       ...standardBrowserFacts,
-      viewport: {
-        aspectRatio: 1,
-        internalWidth: 540,
-        internalHeight: 960,
-        requiresOrientation: true,
-        requiresLargerWindow: false,
-        hasInformationWings: false,
-      },
+      viewport: computeBattleViewport({ width: 390, height: 844, desktop: false }),
     })
-    const landscapeTooSmall = {
-      aspectRatio: 2,
-      internalWidth: 960,
-      internalHeight: 540,
-      requiresOrientation: false,
-      requiresLargerWindow: true,
-      hasInformationWings: false,
-    }
+    const landscapeTooSmall = computeBattleViewport({ width: 900, height: 500, desktop: true })
     session.setBrowserFacts({ ...standardBrowserFacts, viewport: landscapeTooSmall })
 
     expect(runtime.setPaused).toHaveBeenCalledOnce()

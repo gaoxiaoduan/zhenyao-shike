@@ -8,9 +8,8 @@ import {
 import type { BaseArtifact } from '../game/domain/initialArtifactSelection'
 import { createBattleSession } from '../game/phaser/createBattleSession'
 import type { AudioIntent } from '../game/audio/audioDirector'
-import type { DamageSource, RunSummary } from '../game/domain/runSummary'
+import { DAMAGE_SOURCE_LABELS, type RunSummary } from '../game/domain/runSummary'
 import { createBrowserFactsAdapter } from '../game/platform/browserFacts'
-import { computeRenderScale } from '../game/platform/viewportPolicy'
 import type { GameSettings } from '../game/settings/gameSettings'
 import type {
   BattleHudSnapshot,
@@ -21,6 +20,7 @@ import type {
 } from '../game/session/GameSession'
 import BattleTouchControls from './BattleTouchControls.vue'
 import BattleHud from './game/BattleHud.vue'
+import BattleRadar from './game/BattleRadar.vue'
 import InitialArtifactSelectionModal from './InitialArtifactSelectionModal.vue'
 import OnboardingGuide from './OnboardingGuide.vue'
 import UpgradeSelectionModal from './UpgradeSelectionModal.vue'
@@ -53,7 +53,10 @@ const playerInput = createPlayerIntentModule({
   getKeyBindings: () => props.settings.keyBindings,
 })
 const inputResetRevision = shallowRef(0)
-const browserFacts = createBrowserFactsAdapter({ compactMode: props.compactMode })
+const browserFacts = createBrowserFactsAdapter({
+  compactMode: props.compactMode,
+  quality: props.settings.quality,
+})
 const viewport = shallowRef(browserFacts.getSnapshot().viewport)
 const isDesktop = computed(() => props.compactMode || !viewport.value.compact)
 const emptySnapshot: GameSessionSnapshot = {
@@ -95,24 +98,18 @@ function recordE2eInstrumentation(snapshot: BattleInstrumentationSnapshot) {
   if (!mount || e2eTimeScale === 1) {
     return
   }
-  mount.setAttribute('data-radar-rendered', String(snapshot.radarRendered))
-  mount.setAttribute('data-radar-enemy-regions', String(snapshot.radarEnemyRegions))
-  mount.setAttribute('data-radar-spirit-regions', String(snapshot.radarSpiritRegions))
-  mount.setAttribute('data-radar-landmarks', String(snapshot.radarLandmarks))
   mount.setAttribute('data-movement-distance', String(snapshot.distanceTravelled))
   mount.setAttribute('data-presentation-checkpoint', snapshot.presentationCheckpoint ?? '')
   mount.setAttribute('data-presentation-player-pose', snapshot.presentationPlayerPose)
   mount.setAttribute('data-presentation-artifact-shapes', snapshot.presentationArtifactShapes.join(','))
   mount.setAttribute('data-presentation-boss-halo', snapshot.presentationBossHalo ?? '')
   mount.setAttribute('data-presentation-boss-telegraph', snapshot.presentationBossTelegraph ?? '')
-}
-
-const damageSourceLabels: Readonly<Record<DamageSource, string>> = {
-  'ordinary-enemy': '寻常妖物围攻',
-  'elite-enemy': '精英妖物破阵',
-  'wolf-king-contact': '啸月狼王扑击',
-  'moon-howl': '狼王月啸',
-  unknown: '妖潮压境',
+  mount.setAttribute('data-performance-budget-within', String(snapshot.performanceBudgetWithin))
+  mount.setAttribute('data-performance-budget-exceeded', snapshot.performanceBudgetExceeded.join(','))
+  mount.setAttribute('data-performance-enemies', String(snapshot.performanceCounts.enemyCount))
+  mount.setAttribute('data-performance-projectiles', String(snapshot.performanceCounts.playerProjectileCount))
+  mount.setAttribute('data-performance-enemy-projectiles', String(snapshot.performanceCounts.enemyProjectileCount))
+  mount.setAttribute('data-performance-bursts', String(snapshot.performanceCounts.combatBurstCount))
 }
 
 const initialSelectionOpen = computed(() => initialDecision.value !== null)
@@ -172,6 +169,9 @@ watch(() => props.inputSuspended, (suspended) => {
 })
 watch(() => props.settings.reducedMotion, (reducedMotion) => {
   session.value?.setReducedMotion(reducedMotion)
+})
+watch(() => props.settings.quality, (quality) => {
+  browserFacts.setQuality(quality)
 })
 watch(() => props.compactMode, (compactMode) => {
   browserFacts.setCompactMode(compactMode)
@@ -357,16 +357,8 @@ onMounted(() => {
     parent: mount,
     onSnapshot: handleSessionSnapshot,
     onEffect: handleSessionEffect,
-    viewport: viewport.value,
-    compactMode: props.compactMode,
     browserFacts,
-    renderScale: computeRenderScale({
-      quality: props.settings.quality,
-      devicePixelRatio: window.devicePixelRatio,
-      desktop: isDesktop.value,
-    }),
     reducedMotion: props.settings.reducedMotion,
-    compactRadar: !isDesktop.value || props.compactMode,
     runSeed: Date.now(),
     elapsedTimeScale: e2eTimeScale,
     onInstrumentation: e2eTimeScale > 1 ? recordE2eInstrumentation : undefined,
@@ -399,27 +391,29 @@ onUnmounted(() => {
         ref="battleMount"
         class="battlefield__canvas absolute inset-0"
         aria-label="青石岭战场"
-        aria-description="战场雷达显示主角位置、妖物密度、精英妖物场内生命条、妖王与灵蕴"
         data-testid="battlefield-canvas"
       />
     </div>
 
-    <div class="battlefield__toolbar absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-30 flex gap-2">
-      <button class="battlefield__tool-button" type="button" @click="emit('toggleFullscreen')">
-        全屏
-      </button>
-      <button
-        v-if="isDesktop"
-        class="battlefield__tool-button"
-        type="button"
-        :aria-label="props.compactMode ? '切换标准布局' : '切换小窗布局'"
-        @click="emit('toggleCompactMode')"
-      >
-        {{ props.compactMode ? '标准布局' : '小窗' }}
-      </button>
-      <button class="battlefield__tool-button" type="button" @click="togglePause">
-        暂停
-      </button>
+    <div class="battlefield__tools">
+      <div class="battlefield__toolbar flex gap-2">
+        <button class="battlefield__tool-button" type="button" @click="emit('toggleFullscreen')">
+          全屏
+        </button>
+        <button
+          v-if="isDesktop"
+          class="battlefield__tool-button"
+          type="button"
+          :aria-label="props.compactMode ? '切换标准布局' : '切换小窗布局'"
+          @click="emit('toggleCompactMode')"
+        >
+          {{ props.compactMode ? '标准布局' : '小窗' }}
+        </button>
+        <button class="battlefield__tool-button" type="button" @click="togglePause">
+          暂停
+        </button>
+      </div>
+      <BattleRadar v-if="hudSnapshot" :markers="hudSnapshot.radar" :compact="viewport.compact" />
     </div>
 
     <BattleTouchControls
@@ -433,7 +427,7 @@ onUnmounted(() => {
 
     <div v-if="endingNotice" class="battlefield__ending" role="status" aria-live="assertive">
       <small>{{ endingNotice.result === 'victory' ? '妖王伏诛' : '致命一击' }}</small>
-      <strong>{{ endingNotice.result === 'victory' ? '青石岭暂安' : damageSourceLabels[endingNotice.source] }}</strong>
+      <strong>{{ endingNotice.result === 'victory' ? '青石岭暂安' : DAMAGE_SOURCE_LABELS[endingNotice.source] }}</strong>
     </div>
 
     <div
@@ -580,6 +574,17 @@ onUnmounted(() => {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+.battlefield__tools {
+  position: absolute;
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+  z-index: 30;
+  display: grid;
+  justify-items: end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
 .battlefield__tool-button {
   min-height: 2.5rem;
   border: 1px solid rgb(231 229 228 / 0.32);
@@ -592,6 +597,7 @@ onUnmounted(() => {
   box-shadow: inset 0 1px rgb(255 255 255 / 0.06), 0 0.5rem 1.25rem rgb(0 0 0 / 0.24);
   transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
   backdrop-filter: blur(10px);
+  pointer-events: auto;
 }
 
 .battlefield__tool-button:hover,

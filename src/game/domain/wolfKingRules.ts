@@ -1,3 +1,5 @@
+import type { WorldPoint } from './battlefieldSpatialRules'
+
 export const WOLF_KING_ID = 'xiaoyue-wolf-king' as const
 // A reasonable build (one ascended artifact plus two mid-level basics) now
 // needs roughly ninety to one hundred twenty seconds to finish the encounter;
@@ -11,6 +13,9 @@ export const WOLF_KING_ENRAGED_HOWL_INTERVAL_MS = 7_000
 export const WOLF_KING_ENRAGED_HEALTH_RATIO = 0.55
 export const WOLF_KING_COMBAT_SPEED = 28
 export const WOLF_KING_ENRAGED_SPEED = 42
+export const WOLF_KING_BODY_RADIUS = 38
+export const WOLF_KING_WORLD_INSET = 60
+export const WOLF_KING_HEAVY_HIT_RADIUS = WOLF_KING_BODY_RADIUS + 34
 export const WOLF_KING_CONTACT_DAMAGE_PER_SECOND = 24
 export const WOLF_KING_MINION_ID = 'xiaoyue-wolf-king-moon-shadow' as const
 export const WOLF_KING_CHARGE_WARNING_MS = 900
@@ -35,6 +40,19 @@ export type WolfKingAttack =
   | 'charge'
   | 'assault-warning'
   | 'assault'
+
+export interface WolfKingHeavyPass {
+  readonly kind: 'charge' | 'assault'
+  readonly origin: WorldPoint
+  readonly landing: WorldPoint
+  readonly angle: number
+  readonly durationMs: number
+}
+
+export interface WolfKingHowlArea {
+  readonly center: WorldPoint
+  readonly safeGapAngle: number
+}
 
 export interface WolfKingMinionStats {
   readonly id: typeof WOLF_KING_MINION_ID
@@ -82,11 +100,64 @@ export interface WolfKingEncounterResult {
   readonly events: readonly WolfKingEvent[]
 }
 
-/** Returns whether a player point is inside the visible, unsafe part of 月啸. */
-export function isWolfKingHowlHit(distance: number, angularDistance: number): boolean {
-  return distance >= 0
-    && distance <= WOLF_KING_HOWL_RADIUS
-    && Math.abs(angularDistance) > WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE
+/** Keep the arrival on a flank so the entire sprite fits the combat camera. */
+export function locateWolfKingArrival(player: WorldPoint, bearing: number, worldSize: number): WorldPoint {
+  const distance = 180
+  const inset = 80
+  const offsetY = Math.sin(bearing) * distance * 0.5
+  const offsetX = Math.sqrt(distance * distance - offsetY * offsetY) * (Math.cos(bearing) < 0 ? -1 : 1)
+  const fit = (coordinate: number, offset: number) => {
+    const candidate = coordinate + offset
+    const preferred = candidate < inset || candidate > worldSize - inset ? coordinate - offset : candidate
+    return Math.max(inset, Math.min(worldSize - inset, preferred))
+  }
+  return { x: fit(player.x, offsetX), y: fit(player.y, offsetY) }
+}
+
+export function planWolfKingHeavyPass(
+  kind: WolfKingHeavyPass['kind'],
+  { x, y }: WorldPoint,
+  angle: number,
+  worldSize: number,
+): WolfKingHeavyPass {
+  const durationMs = kind === 'charge' ? WOLF_KING_CHARGE_DURATION_MS : WOLF_KING_ASSAULT_DURATION_MS
+  const speed = kind === 'charge' ? WOLF_KING_COMBAT_SPEED * 4.6 : WOLF_KING_ENRAGED_SPEED * 3.4
+  const directionX = Math.cos(angle)
+  const directionY = Math.sin(angle)
+  const edgeDistance = (coordinate: number, direction: number) => {
+    if (Math.abs(direction) < 1e-8) return Infinity
+    const edge = direction < 0 ? WOLF_KING_WORLD_INSET : worldSize - WOLF_KING_WORLD_INSET
+    return (edge - coordinate) / direction
+  }
+  const distance = Math.min(speed * durationMs / 1_000, edgeDistance(x, directionX), edgeDistance(y, directionY))
+  return {
+    kind,
+    origin: { x, y },
+    landing: { x: x + directionX * distance, y: y + directionY * distance },
+    angle,
+    durationMs,
+  }
+}
+
+export function getWolfKingHeavyPassPosition(pass: WolfKingHeavyPass, remainingMs: number): WorldPoint {
+  const progress = 1 - Math.min(1, Math.max(0, remainingMs / pass.durationMs))
+  return {
+    x: pass.origin.x + (pass.landing.x - pass.origin.x) * progress,
+    y: pass.origin.y + (pass.landing.y - pass.origin.y) * progress,
+  }
+}
+
+export function isWolfKingHeavyHit(pass: WolfKingHeavyPass, player: WorldPoint): boolean {
+  return Math.hypot(player.x - pass.landing.x, player.y - pass.landing.y) <= WOLF_KING_HEAVY_HIT_RADIUS
+}
+
+export function isWolfKingHowlHit(area: WolfKingHowlArea, player: WorldPoint): boolean {
+  const dx = player.x - area.center.x
+  const dy = player.y - area.center.y
+  const offset = Math.atan2(dy, dx) - area.safeGapAngle
+  const angularDistance = Math.abs(Math.atan2(Math.sin(offset), Math.cos(offset)))
+  return Math.hypot(dx, dy) <= WOLF_KING_HOWL_RADIUS
+    && (dx === 0 && dy === 0 || angularDistance > WOLF_KING_HOWL_SAFE_GAP_HALF_ANGLE)
 }
 
 export function createWolfKingEncounter(): WolfKingEncounter {

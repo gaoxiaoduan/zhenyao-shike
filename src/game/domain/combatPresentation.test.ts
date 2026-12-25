@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ArtifactId } from './artifactInventory'
+import { planWolfKingHeavyPass } from './wolfKingRules'
 import {
   QING_SHI_RIDGE_PRESENTATION_CHECKPOINTS,
   resolveCombatPresentationCheckpoint,
@@ -10,7 +11,11 @@ import {
   resolveCombatVisualSignature,
   resolveArtifactVisualSignature,
   resolveBossPresentation,
+  resolveBossImpactShake,
   resolveEnemyPresentation,
+  resolveCombatFeedbackPresentation,
+  resolvePlayerPresentation,
+  resolveSpellPresentation,
 } from './combatPresentation'
 
 describe('semantic combat presentation', () => {
@@ -117,7 +122,7 @@ describe('semantic combat presentation', () => {
 
     expect(presentation.silhouette).toBe('moon-shadow')
     expect(presentation.animationStep).toBe(0)
-    expect(presentation.tint).toBe(0x2e1065)
+    expect(presentation.tint).toBeNull()
     expect(presentation.telegraph).toBe('moon-shadow')
     expect(presentation.bob).toBe(0)
   })
@@ -169,6 +174,13 @@ describe('semantic combat presentation', () => {
       reducedMotion: false,
     })
     expect(bossIdleLater.animationStep).not.toBe(bossIdleStart.animationStep)
+  })
+
+  it('keeps boss impact shake inside the 120ms feedback budget', () => {
+    expect(resolveBossImpactShake(120, 45, false)).not.toBe(0)
+    expect(resolveBossImpactShake(0, 45, false)).toBe(0)
+    expect(resolveBossImpactShake(120, 45, true)).toBe(0)
+    expect(Math.abs(resolveBossImpactShake(120, 45, false, true))).toBeLessThanOrEqual(1.5)
   })
 
   it('maps every implemented artifact to a source motif and a distinct macro shape', () => {
@@ -228,20 +240,19 @@ describe('semantic combat presentation', () => {
         health: 72,
         maxHealth: 100,
         facingX: 1,
-        facingY: 0,
         isMoving: true,
         hitFlashMs: 0,
         hitSparkMs: 0,
         castPoseMs: 0,
-        downed: false,
-        stopBounceRemainingMs: 0,
-        shieldRemainingMs: 0,
+        downedElapsedMs: null,
+        motionPhase: 2,
       },
       enemies: [{
         x: 180,
         y: 120,
         directionX: -1,
         directionY: 0,
+        chargeReach: 93,
         radius: 22,
         health: 40,
         maxHealth: 60,
@@ -261,18 +272,12 @@ describe('semantic combat presentation', () => {
         x: 300,
         y: 120,
         radius: 38,
-        health: 12_000,
-        maxHealth: 30_000,
-        chargeDirectionX: -1,
-        chargeDirectionY: 0,
-        howlDirectionX: 1,
-        howlDirectionY: 0,
-        howlProgress: 0,
+        heavyPass: planWolfKingHeavyPass('assault', { x: 300, y: 120 }, Math.PI, 2048),
+        howl: null,
         input: {
           phase: 'enraged',
           attack: 'assault-warning',
           introRemainingMs: 0,
-          howlRemainingMs: 0,
           breachRemainingMs: 0,
           impactRemainingMs: 0,
         },
@@ -298,8 +303,9 @@ describe('semantic combat presentation', () => {
       spell: {
         shieldRemainingMs: 1_200,
         castVisualRemainingMs: 0,
-        impactPulseRemainingMs: 0,
-        endVisualRemainingMs: 0,
+        blockVisualRemainingMs: 0,
+        releaseVisualRemainingMs: 0,
+        castOrigin: { x: 100, y: 120 },
       },
       bursts: [{
         kind: 'hit',
@@ -318,10 +324,11 @@ describe('semantic combat presentation', () => {
     expect(frame.player.presentation.pose).toBe('walk')
     expect(frame.enemies[0]?.presentation.telegraph).toBe('charge-lane')
     expect(frame.boss?.presentation.halo).toBe('cracked-moon')
+    expect(frame.boss?.flipX).toBe(true)
     expect(frame.projectiles[0]?.presentation.macroShape).toBe('floating-sword-rain')
     expect(frame.artifactFields[0]?.kind).toBe('array')
     expect(frame.enemyProjectiles).toHaveLength(1)
-    expect(frame.spell.active).toBe(true)
+    expect(frame.spell.phase).toBe('sustain')
     expect(frame.feedback[0]?.kind).toBe('hit')
     expect(recorder.frames).toHaveLength(1)
     expect(recorder.frames[0]?.boss?.presentation.telegraph).toBe('assault-lane')
@@ -337,20 +344,19 @@ describe('semantic combat presentation', () => {
         health: 72,
         maxHealth: 100,
         facingX: 1,
-        facingY: 0,
         isMoving: true,
         hitFlashMs: 80,
         hitSparkMs: 220,
         castPoseMs: 0,
-        downed: false,
-        stopBounceRemainingMs: 0,
-        shieldRemainingMs: 1_200,
+        downedElapsedMs: null,
+        motionPhase: 2,
       },
       enemies: [{
         x: 180,
         y: 120,
         directionX: -1,
         directionY: 0,
+        chargeReach: 96,
         radius: 22,
         health: 40,
         maxHealth: 60,
@@ -370,18 +376,12 @@ describe('semantic combat presentation', () => {
         x: 300,
         y: 120,
         radius: 38,
-        health: 12_000,
-        maxHealth: 30_000,
-        chargeDirectionX: -1,
-        chargeDirectionY: 0,
-        howlDirectionX: 1,
-        howlDirectionY: 0,
-        howlProgress: 0.5,
+        heavyPass: planWolfKingHeavyPass('assault', { x: 300, y: 120 }, Math.PI, 2048),
+        howl: { area: { center: { x: 280, y: 130 }, safeGapAngle: 0 }, remainingMs: 450 },
         input: {
           phase: 'enraged',
           attack: 'assault-warning',
           introRemainingMs: 0,
-          howlRemainingMs: 1_200,
           breachRemainingMs: 0,
           impactRemainingMs: 120,
         },
@@ -406,20 +406,146 @@ describe('semantic combat presentation', () => {
       spell: {
         shieldRemainingMs: 1_200,
         castVisualRemainingMs: 0,
-        impactPulseRemainingMs: 0,
-        endVisualRemainingMs: 0,
+        blockVisualRemainingMs: 0,
+        releaseVisualRemainingMs: 0,
+        castOrigin: { x: 100, y: 120 },
       },
       bursts: [],
     })
 
     expect(frame.player.presentation.pose).toBe('hit')
-    expect(frame.player.presentation.bob).toBe(0)
+    expect(frame.player.presentation.animationStep).toBe(0)
+    expect(frame.player.presentation.hitFlash).toBe(false)
     expect(frame.enemies[0]?.presentation.telegraph).toBe('charge-lane')
     expect(frame.boss?.presentation.telegraph).toBe('howl-sector')
+    expect(frame.boss?.howl?.area.center).toEqual({ x: 280, y: 130 })
+    expect(frame.boss?.heavyPass?.kind).toBe('assault')
     expect(frame.boss?.presentation.shake).toBe(0)
     expect(frame.projectiles[0]?.presentation.hasTrail).toBe(false)
     expect(frame.artifactFields[0]?.kind).toBe('thunder-impact')
-    expect(frame.spell.active).toBe(true)
-    expect(frame.spell.angle).toBe(0)
+    expect(frame.spell.phase).toBe('sustain')
+    expect(frame.spell.rotation).toBe(0)
+  })
+
+  it('moves the hero and 玄光护身诀 through authored cast, block, release, and downed phases', () => {
+    const castPrep = resolvePlayerPresentation({
+      facingX: 1,
+      isMoving: false,
+      hitFlashMs: 0,
+      hitSparkMs: 0,
+      castPoseMs: 300,
+      downedElapsedMs: null,
+      motionPhase: 0,
+      elapsedMs: 60,
+      reducedMotion: false,
+    })
+    const castRelease = resolvePlayerPresentation({
+      facingX: -1,
+      isMoving: false,
+      hitFlashMs: 0,
+      hitSparkMs: 0,
+      castPoseMs: 100,
+      downedElapsedMs: null,
+      motionPhase: 0,
+      elapsedMs: 260,
+      reducedMotion: false,
+    })
+    const downedStart = resolvePlayerPresentation({
+      facingX: 1,
+      isMoving: false,
+      hitFlashMs: 0,
+      hitSparkMs: 0,
+      castPoseMs: 0,
+      downedElapsedMs: 0,
+      motionPhase: 0,
+      elapsedMs: 0,
+      reducedMotion: false,
+    })
+    const downedSettled = resolvePlayerPresentation({
+      facingX: 1,
+      isMoving: false,
+      hitFlashMs: 0,
+      hitSparkMs: 0,
+      castPoseMs: 0,
+      downedElapsedMs: 200,
+      motionPhase: 0,
+      elapsedMs: 200,
+      reducedMotion: false,
+    })
+    const block = resolveSpellPresentation({
+      shieldRemainingMs: 1_000,
+      castVisualRemainingMs: 0,
+      blockVisualRemainingMs: 120,
+      releaseVisualRemainingMs: 0,
+      castOrigin: { x: 10, y: 20 },
+      elapsedMs: 200,
+      reducedMotion: false,
+    })
+    const release = resolveSpellPresentation({
+      shieldRemainingMs: 0,
+      castVisualRemainingMs: 0,
+      blockVisualRemainingMs: 0,
+      releaseVisualRemainingMs: 150,
+      castOrigin: { x: 10, y: 20 },
+      elapsedMs: 200,
+      reducedMotion: false,
+    })
+
+    expect(castPrep.pose).toBe('cast')
+    expect(castPrep.animationStep).toBe(0)
+    expect(castRelease.pose).toBe('cast')
+    expect(castRelease.animationStep).toBe(2)
+    expect(castRelease.flipX).toBe(true)
+    expect(downedStart.pose).toBe('downed')
+    expect(downedStart.animationStep).toBe(0)
+    expect(downedSettled.animationStep).toBe(1)
+    expect(block.phase).toBe('block')
+    expect(block.progress).toBeCloseTo(0.5)
+    expect(release.phase).toBe('release')
+    expect(release.progress).toBeCloseTo(0.5)
+  })
+
+  it('gives a hit feedback a sharp impact phase and a readable release', () => {
+    const impact = resolveCombatFeedbackPresentation({
+      kind: 'hit',
+      x: 10,
+      y: 20,
+      color: 0xf59e0b,
+      remainingMs: 110,
+      durationMs: 120,
+      radius: 24,
+    }, false)
+    const release = resolveCombatFeedbackPresentation({
+      kind: 'hit',
+      x: 10,
+      y: 20,
+      color: 0xf59e0b,
+      remainingMs: 20,
+      durationMs: 120,
+      radius: 24,
+    }, false)
+
+    expect(impact.phase).toBe('impact')
+    expect(impact.coreAlpha).toBeGreaterThan(release.coreAlpha)
+    expect(impact.ringScale).toBeLessThan(release.ringScale)
+    expect(impact.shardCount).toBe(4)
+    expect(release.phase).toBe('release')
+  })
+
+  it('keeps reduced motion feedback static and semantically visible', () => {
+    const feedback = resolveCombatFeedbackPresentation({
+      kind: 'death',
+      x: 10,
+      y: 20,
+      color: 0xc084fc,
+      remainingMs: 120,
+      durationMs: 240,
+      radius: 30,
+    }, true)
+
+    expect(feedback.shardCount).toBe(0)
+    expect(feedback.ringAlpha).toBeGreaterThan(0)
+    expect(feedback.coreAlpha).toBeGreaterThan(0)
+    expect(feedback.alpha).toBe(feedback.ringAlpha)
   })
 })

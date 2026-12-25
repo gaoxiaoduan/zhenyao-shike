@@ -286,6 +286,8 @@ export function createGameSessionController(
     return left.aspectRatio === right.aspectRatio
       && left.internalWidth === right.internalWidth
       && left.internalHeight === right.internalHeight
+      && left.renderWidth === right.renderWidth
+      && left.renderHeight === right.renderHeight
       && left.compact === right.compact
       && left.requiresOrientation === right.requiresOrientation
       && left.requiresLargerWindow === right.requiresLargerWindow

@@ -5,7 +5,7 @@ import ReplayTargetCard from '../home/ReplayTargetCard.vue'
 import type { ReplayTarget } from '../../game/domain/replayTarget'
 import { BATTLEFIELD_EVENT_COPY } from '../../game/domain/runEventPresentation'
 import type { RunHistorySnapshot } from '../../game/domain/runRecord'
-import type { DamageSource, RunSummary } from '../../game/domain/runSummary'
+import { DAMAGE_SOURCE_LABELS, type RunSummary } from '../../game/domain/runSummary'
 import ArtifactIcon from '../game/ArtifactIcon.vue'
 
 const props = withDefaults(defineProps<{
@@ -29,14 +29,6 @@ const emit = defineEmits<{
   home: []
   openHistory: []
 }>()
-
-const damageLabels: Readonly<Record<DamageSource, string>> = {
-  'ordinary-enemy': '寻常妖物',
-  'elite-enemy': '精英妖物',
-  'wolf-king-contact': '狼王扑击',
-  'moon-howl': '月啸',
-  unknown: '历练终止',
-}
 
 function formatTime(elapsedMs: number) {
   const totalSeconds = Math.floor(elapsedMs / 1000)
@@ -63,7 +55,7 @@ const bossPhaseLabel = computed(() => props.summary.bossReachedEnraged ? '狂月
           <strong v-if="props.newRecord" class="result-record">新纪录</strong>
           <span v-if="props.practiceMode">本次演练不计入主线奖励、纪录或妖丹。</span>
           <span v-else>
-            {{ props.summary.result === 'victory' ? '啸月狼王已伏，山道暂得安宁。' : damageLabels[props.summary.finalDamageSource] }}
+            {{ props.summary.result === 'victory' ? '啸月狼王已伏，山道暂得安宁。' : DAMAGE_SOURCE_LABELS[props.summary.finalDamageSource] }}
           </span>
           <small v-if="!props.practiceMode" class="result-record-note">
             {{ props.persistenceStatus === 'persisted' ? '本局已写入历练记录' : '本局记录仅保留在当前会话' }}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RunEventId } from '../../game/domain/runSummary'
+import { DAMAGE_SOURCE_LABELS, type RunEventId } from '../../game/domain/runSummary'
 import { BATTLEFIELD_EVENT_COPY } from '../../game/domain/runEventPresentation'
 import type { RunHistoryEntry, RunHistorySnapshot } from '../../game/domain/runRecord'
 
@@ -10,14 +10,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
 }>()
-
-const damageLabels: Readonly<Record<RunHistoryEntry['finalDamageSource'], string>> = {
-  'ordinary-enemy': '寻常妖物围攻',
-  'elite-enemy': '精英妖物破阵',
-  'wolf-king-contact': '狼王扑击',
-  'moon-howl': '狼王月啸',
-  unknown: '妖潮压境',
-}
 
 function formatTime(elapsedMs: number): string {
   const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000))
@@ -97,7 +89,7 @@ function close() {
             <p class="run-history-entry__events">
               <span v-if="entry.completedEvents.length">事件：{{ entry.completedEvents.map(eventLabel).join(' · ') }}</span>
               <span v-else>事件：未完成</span>
-              <span v-if="entry.result === 'defeat'"> · 终局：{{ damageLabels[entry.finalDamageSource] }}</span>
+              <span v-if="entry.result === 'defeat'"> · 终局：{{ DAMAGE_SOURCE_LABELS[entry.finalDamageSource] }}</span>
             </p>
           </li>
         </ol>

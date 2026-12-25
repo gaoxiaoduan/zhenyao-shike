@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeBattleViewport, computeRenderScale } from './viewportPolicy'
+import { computeBattleViewport } from './viewportPolicy'
 
 describe('computeBattleViewport', () => {
   it('keeps the 16:9 battlefield at the 1280 by 720 design baseline', () => {
@@ -7,6 +7,8 @@ describe('computeBattleViewport', () => {
       aspectRatio: 16 / 9,
       internalWidth: 1280,
       internalHeight: 720,
+      renderWidth: 1280,
+      renderHeight: 720,
       compact: false,
       requiresOrientation: false,
       requiresLargerWindow: false,
@@ -54,7 +56,49 @@ describe('computeBattleViewport', () => {
   })
 
   it('uses up to two device pixels on desktop while smooth mode stays at one', () => {
-    expect(computeRenderScale({ quality: 'auto', devicePixelRatio: 2.5, desktop: true })).toBe(2)
-    expect(computeRenderScale({ quality: 'smooth', devicePixelRatio: 2.5, desktop: true })).toBe(1)
+    const desktop = { width: 1280, height: 720, desktop: true, devicePixelRatio: 2.5 }
+    expect(computeBattleViewport({ ...desktop, quality: 'auto' })).toMatchObject({
+      renderWidth: 2560,
+      renderHeight: 1440,
+    })
+    expect(computeBattleViewport({ ...desktop, quality: 'smooth' })).toMatchObject({
+      renderWidth: 1280,
+      renderHeight: 720,
+    })
+  })
+
+  it('renders a high-density phone at no more than 1.5 pixels per CSS pixel', () => {
+    const phone = { width: 844, height: 390, desktop: false, devicePixelRatio: 3 }
+    expect(computeBattleViewport({ ...phone, quality: 'auto' })).toMatchObject({
+      internalWidth: 1558,
+      internalHeight: 720,
+      renderWidth: 1266,
+      renderHeight: 585,
+    })
+    expect(computeBattleViewport({ ...phone, quality: 'smooth' })).toMatchObject({
+      internalWidth: 1558,
+      internalHeight: 720,
+      renderWidth: 844,
+      renderHeight: 390,
+    })
+    expect(computeBattleViewport({ ...phone, devicePixelRatio: 1, quality: 'sharp' })).toMatchObject({
+      renderWidth: 1266,
+      renderHeight: 585,
+    })
+  })
+
+  it('caps the ultrawide mobile buffer while keeping the 21:9 logical view', () => {
+    const phone = { width: 1600, height: 650, desktop: false, devicePixelRatio: 3 }
+    expect(computeBattleViewport({ ...phone, quality: 'auto' })).toMatchObject({
+      aspectRatio: 21 / 9,
+      internalWidth: 1680,
+      internalHeight: 720,
+      renderWidth: 1280,
+      renderHeight: 549,
+    })
+    expect(computeBattleViewport({ ...phone, quality: 'smooth' })).toMatchObject({
+      renderWidth: 1280,
+      renderHeight: 549,
+    })
   })
 })

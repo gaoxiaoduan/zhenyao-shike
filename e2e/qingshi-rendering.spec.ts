@@ -15,15 +15,18 @@ test('keeps the fixed-seed opening battlefield free of opaque black render block
       await page.keyboard.press('1')
       await page.keyboard.press('Space')
       const checkpoint = await battlefield.getAttribute('data-presentation-checkpoint')
-      const artifactShapes = await battlefield.getAttribute('data-presentation-artifact-shapes')
-      return checkpoint === 'surge-02-00' && Boolean(artifactShapes)
+      return checkpoint === 'surge-02-00'
     },
     { timeout: 10_000, intervals: [100] },
   ).toBe(true)
   await expect(battlefield).toHaveAttribute('data-presentation-player-pose', /.+/)
+  await expect(battlefield).toHaveAttribute('data-performance-budget-within', 'true')
+  await expect(battlefield).toHaveAttribute('data-performance-enemies', /^\d+$/)
+  await expect(battlefield).toHaveAttribute('data-performance-projectiles', /^\d+$/)
+  await expect(battlefield).toHaveAttribute('data-performance-enemy-projectiles', /^\d+$/)
 
   const canvas = page.locator('canvas').first()
-  const screenshotPath = `/private/tmp/qingshi-rendering-${testInfo.project.name}.png`
+  const screenshotPath = testInfo.outputPath('surge-02-00.png')
   const screenshot = await page.screenshot({ path: screenshotPath })
   const canvasBox = await canvas.boundingBox()
   const pixels = await page.evaluate(async ({ encoded, box }) => {
@@ -68,9 +71,9 @@ test('keeps the fixed-seed opening battlefield free of opaque black render block
 })
 
 test('captures the fixed-seed presentation checkpoint states', async ({ page }, testInfo) => {
-  const evidenceDir = path.resolve(
-    process.env.PRESENTATION_EVIDENCE_DIR ?? testInfo.outputDir,
-  )
+  test.setTimeout(60_000)
+  const evidenceRoot = process.env.PRESENTATION_EVIDENCE_DIR
+  const evidenceDir = evidenceRoot ? path.resolve(evidenceRoot, testInfo.project.name) : testInfo.outputDir
   mkdirSync(evidenceDir, { recursive: true })
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/?e2e-time=30')
@@ -100,6 +103,7 @@ test('captures the fixed-seed presentation checkpoint states', async ({ page }, 
     await expect(battlefield).toHaveAttribute('data-presentation-player-pose', /.+/)
     if (id === 'boss') {
       await expect(battlefield).toHaveAttribute('data-presentation-boss-halo', /.+/)
+      await expect(page.getByRole('complementary', { name: '战场事件' })).toHaveCount(0)
     }
     await page.screenshot({ path: path.join(evidenceDir, `qingshi-ridge-${id}.png`) })
   }

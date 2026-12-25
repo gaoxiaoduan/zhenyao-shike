@@ -229,12 +229,10 @@ test('selects cards with number keys and exposes the full-world battle radar', a
   await page.getByRole('button', { name: '开始青石岭历练' }).click()
 
   const battlefield = page.getByTestId('battlefield-canvas')
-  await expect(battlefield).toHaveAttribute(
-    'aria-description',
-    '战场雷达显示主角位置、妖物密度、精英妖物场内生命条、妖王与灵蕴',
-  )
-  await expect(battlefield).toHaveAttribute('data-radar-rendered', 'true')
-  await expect(battlefield).toHaveAttribute('data-radar-landmarks', /[1-9]\d*/)
+  const radar = page.getByRole('complementary', { name: '战场雷达' })
+  await expect(radar.getByRole('heading', { name: '战场雷达' })).toBeVisible()
+  await expect(radar.locator('.battle-radar__pin--player')).toBeVisible()
+  await expect(radar.locator('.battle-radar__pin--village')).toBeVisible()
   await expect(page.getByRole('dialog', { name: '选择初始法器' })).toBeVisible()
   await page.keyboard.down('w')
   await page.keyboard.press('1')
@@ -245,7 +243,7 @@ test('selects cards with number keys and exposes the full-world battle radar', a
     async () => battlefield.getAttribute('data-presentation-checkpoint'),
     { timeout: 5_000 },
   ).toBe('opening-00-30')
-  await expect.poll(async () => Number(await battlefield.getAttribute('data-radar-enemy-regions'))).toBeGreaterThan(0)
+  await expect(radar.locator('.battle-radar__pin--enemy').first()).toBeVisible()
   await expect.poll(async () => Number(await battlefield.getAttribute('data-movement-distance'))).toBeGreaterThan(0)
   const distanceBeforeSpell = Number(await battlefield.getAttribute('data-movement-distance'))
 
