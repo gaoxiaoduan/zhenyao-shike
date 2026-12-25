@@ -1276,8 +1276,11 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
     const distance = Phaser.Math.Distance.Between(x, y, this.demonLair.x, this.demonLair.y)
     if (distance <= range + this.demonLair.radius) {
+      const previousHealth = this.demonLair.health
       const result = damageDemonLair(this.demonLair, damage)
       this.demonLair = result.nextState
+      const appliedDamage = Math.max(0, previousHealth - result.nextState.health)
+      this.spawnCombatNumber(this.demonLair.x, this.demonLair.y - this.demonLair.radius * 0.72, appliedDamage, result.justDestroyed, false)
       if (result.justDestroyed) {
         for (let i = 0; i < 40; i++) {
           const angle = this.randomBetween(0, Math.PI * 2)
@@ -1622,8 +1625,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       return
     }
 
+    const previousHealth = this.boss.health
+    const breachWasOpen = this.boss.breachRemainingMs > 0
     const result = damageWolfKing(this.boss, damage)
     this.boss = result.encounter
+    const appliedDamage = Math.max(0, previousHealth - result.encounter.health)
+    if (this.bossSpatial) {
+      this.spawnCombatNumber(this.bossSpatial.x, this.bossSpatial.y - this.bossSpatial.radius * 0.72, appliedDamage, result.encounter.phase === 'defeated', breachWasOpen)
+    }
     this.bossReachedEnraged = this.bossReachedEnraged || this.boss.phase === 'enraged'
     this.handleWolfKingEvents(result.events)
   }
