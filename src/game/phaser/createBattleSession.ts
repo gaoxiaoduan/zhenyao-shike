@@ -318,6 +318,7 @@ interface CombatNumber {
   durationMs: number
   riseDistance: number
   emphasis: boolean
+  baseScale: number
 }
 
 /** Recycles every active item in place while preserving the existing pool order. */
@@ -2089,6 +2090,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       durationMs: COMBAT_NUMBER_DURATION_MS,
       riseDistance: COMBAT_NUMBER_RISE_DISTANCE,
       emphasis: false,
+      baseScale: 1,
     }
     number.x = x
     number.y = y
@@ -2096,12 +2098,13 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     number.durationMs = COMBAT_NUMBER_DURATION_MS
     number.riseDistance = this.reducedMotion ? 0 : defeated ? COMBAT_NUMBER_RISE_DISTANCE * 1.2 : COMBAT_NUMBER_RISE_DISTANCE
     number.emphasis = defeated || amplified || streak > 1
+    number.baseScale = streak > 1 ? 1.2 : defeated ? 1.12 : amplified ? 1.04 : 1
     const killLabel = streak > 1 ? ('-' + damage + ' 连斩 ×' + streak) : defeated ? ('-' + damage + ' 斩妖') : ('-' + damage)
     number.text
       .setText(killLabel)
       .setColor(defeated ? '#fde68a' : amplified ? '#fbbf24' : '#fef3c7')
       .setStroke('#1c1917', defeated ? 5 : 4)
-      .setScale(streak > 1 ? 1.2 : defeated ? 1.12 : amplified ? 1.04 : 1)
+      .setScale(number.baseScale)
       .setPosition(x, y)
       .setAlpha(1)
       .setVisible(true)
@@ -2120,6 +2123,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         number.text
           .setPosition(number.x, number.y - number.riseDistance * progress)
           .setAlpha(Math.max(0.05, 1 - progress))
+          .setScale(number.baseScale + (number.emphasis && !this.reducedMotion ? Math.sin(progress * Math.PI) * 0.08 : 0))
         this.combatNumbers[writeIndex] = number
         writeIndex += 1
         continue
