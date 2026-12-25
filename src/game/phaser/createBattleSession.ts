@@ -153,6 +153,7 @@ const COMBAT_NUMBER_DURATION_MS = 520
 const COMBAT_NUMBER_RISE_DISTANCE = 30
 const COMBAT_NUMBER_ACTIVE_LIMIT = 16
 const COMBAT_NUMBER_COMPACT_LIMIT = 8
+const KILL_STREAK_WINDOW_MS = 1_800
 
 export function advanceAttackTimer(currentMs: number, deltaMs: number, intervalMs: number) {
   const nextMs = Math.max(0, currentMs) + Math.max(0, deltaMs)
@@ -161,6 +162,20 @@ export function advanceAttackTimer(currentMs: number, deltaMs: number, intervalM
     return { elapsedMs: nextMs, shouldAttack: false }
   }
   return { elapsedMs: nextMs - interval, shouldAttack: true }
+}
+
+export function tickKillStreak(count: number, remainingMs: number, deltaMs: number) {
+  const nextRemainingMs = Math.max(0, Math.max(0, remainingMs) - Math.max(0, deltaMs))
+  return nextRemainingMs > 0
+    ? { count: Math.max(0, Math.floor(count)), remainingMs: nextRemainingMs }
+    : { count: 0, remainingMs: 0 }
+}
+
+export function registerKillStreak(count: number, remainingMs: number, windowMs = KILL_STREAK_WINDOW_MS) {
+  return {
+    count: Math.max(0, remainingMs) > 0 ? Math.max(0, Math.floor(count)) + 1 : 1,
+    remainingMs: Math.max(1, windowMs),
+  }
 }
 
 function resolveCommonActorAtlas(frame: number) {
@@ -348,6 +363,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private combatBurstPool: CombatBurst[] = []
   private combatNumbers: CombatNumber[] = []
   private combatNumberPool: CombatNumber[] = []
+  private killStreak = 0
+  private killStreakRemainingMs = 0
   private build: ArtifactBuildState
   private terrainLayout!: QingShiRidgeTerrainLayout
   private readonly discoveredLandmarkIds = new Set<string>()
@@ -553,6 +570,9 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.spellBlockVisualRemainingMs = Math.max(0, this.spellBlockVisualRemainingMs - stepMs)
     this.pickupRadiusBoostRemainingMs = Math.max(0, this.pickupRadiusBoostRemainingMs - stepMs)
     this.hitAudioCooldownMs = Math.max(0, this.hitAudioCooldownMs - stepMs)
+    const killStreak = tickKillStreak(this.killStreak, this.killStreakRemainingMs, stepMs)
+    this.killStreak = killStreak.count
+    this.killStreakRemainingMs = killStreak.remainingMs
     this.advanceCombatBursts(stepMs)
     this.advanceCombatNumbers(stepMs)
     this.arrayPulseRemainingMs = Math.max(0, this.arrayPulseRemainingMs - stepMs)
@@ -816,6 +836,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     recycleActiveItems(this.combatNumbers, this.combatNumberPool, (number) => {
       number.text.setVisible(false).setActive(false)
     })
+    this.killStreak = 0
+    this.killStreakRemainingMs = 0
     this.recalledSpiritExperience = 0
     this.spiritClusters.length = 0
     this.updateHudText()
@@ -1967,9 +1989,15 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     const resolvedDamage = Math.round(damage * enemy.vulnerableMultiplier)
     const appliedDamage = Math.min(enemy.health, Math.max(0, resolvedDamage))
     enemy.health = resolveDamage(enemy.health, resolvedDamage)
+    const defeated = enemy.health <= 0
+    if (defeated) {
+      const killStreak = registerKillStreak(this.killStreak, this.killStreakRemainingMs)
+      this.killStreak = killStreak.count
+      this.killStreakRemainingMs = killStreak.remainingMs
+    }
     enemy.hitFlashMs = this.reducedMotion ? 0 : 80
     this.spawnCombatBurst('hit', enemy.x, enemy.y, enemy.color, 120, enemy.radius + 8)
-    this.spawnCombatNumber(enemy.x, enemy.y - enemy.radius * 0.7, appliedDamage, enemy.health <= 0, enemy.vulnerableMultiplier > 1)
+    this.spawnCombatNumber(enemy.x, enemy.y - enemy.radius * 0.7, appliedDamage, defeated, enemy.vulnerableMultiplier > 1, defeated ? this.killStreak : 0)
     if (this.hitAudioCooldownMs === 0) {
       this.emitAudio('ordinary-hit')
       this.hitAudioCooldownMs = 70
@@ -1978,7 +2006,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     const knockback = enemy.isElite ? 2 : 4
     enemy.x = Phaser.Math.Clamp(enemy.x + (enemy.x - impactX) / Math.max(distance, 1) * knockback, 24, WORLD_SIZE - 24)
     enemy.y = Phaser.Math.Clamp(enemy.y + (enemy.y - impactY) / Math.max(distance, 1) * knockback, 24, WORLD_SIZE - 24)
-    if (enemy.health <= 0) {
+    if (defeated) {
       this.defeatEnemy(enemy)
     } else {
       this.enemySpatialGrid.relocate(enemy)
@@ -2028,7 +2056,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.combatBursts.length = activeCount
   }
 
-  private spawnCombatNumber(x: number, y: number, damage: number, defeated: boolean, amplified: boolean) {
+  private spawnCombatNumber(x: number, y: number, damage: number, defeated: boolean, amplified: boolean, streak = 0) {
     if (damage <= 0) {
       return
     }
@@ -2064,12 +2092,13 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     number.remainingMs = COMBAT_NUMBER_DURATION_MS
     number.durationMs = COMBAT_NUMBER_DURATION_MS
     number.riseDistance = this.reducedMotion ? 0 : defeated ? COMBAT_NUMBER_RISE_DISTANCE * 1.2 : COMBAT_NUMBER_RISE_DISTANCE
-    number.emphasis = defeated || amplified
+    number.emphasis = defeated || amplified || streak > 1
+    const killLabel = streak > 1 ? ('-' + damage + ' 连斩 ×' + streak) : defeated ? ('-' + damage + ' 斩妖') : ('-' + damage)
     number.text
-      .setText(defeated ? ('-' + damage + ' 斩妖') : ('-' + damage))
+      .setText(killLabel)
       .setColor(defeated ? '#fde68a' : amplified ? '#fbbf24' : '#fef3c7')
       .setStroke('#1c1917', defeated ? 5 : 4)
-      .setScale(defeated ? 1.12 : amplified ? 1.04 : 1)
+      .setScale(streak > 1 ? 1.2 : defeated ? 1.12 : amplified ? 1.04 : 1)
       .setPosition(x, y)
       .setAlpha(1)
       .setVisible(true)
