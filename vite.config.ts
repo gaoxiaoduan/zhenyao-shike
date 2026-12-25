@@ -18,7 +18,11 @@ export default defineConfig(async () => {
     plugins,
     resolve: {
       alias: {
-        phaser: fileURLToPath(new URL('./node_modules/phaser/src/phaser-no-physics.js', import.meta.url)),
+        // Use Phaser's prebuilt ESM artifact. The source entry enables the
+        // optional SpectorJS debug require in Rolldown's browser bundle even
+        // though WEBGL_DEBUG is disabled, which prevents the game scene from
+        // loading in a real browser.
+        phaser: fileURLToPath(new URL('./node_modules/phaser/dist/phaser.esm.js', import.meta.url)),
       },
     },
     define: {
