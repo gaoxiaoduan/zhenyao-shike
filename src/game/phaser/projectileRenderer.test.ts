@@ -27,7 +27,7 @@ describe('enemy projectile renderer', () => {
       velocityX: -92,
       velocityY: 0,
       radius: 8,
-    }])
+    }], false)
 
     expect(graphics.calls).toContain('lineBetween:118:80:100:80')
     expect(graphics.calls).toContain('fillCircle:100:80:8')
@@ -45,8 +45,25 @@ describe('enemy projectile renderer', () => {
       velocityX: 3,
       velocityY: 4,
       radius: 6,
-    }])
+    }], false)
     expect(graphics.calls.some((call) => call.startsWith('fillCircle:38.992:38.656:'))).toBe(true)
     expect(graphics.calls).toContain('strokeCircle:40:40:8')
+  })
+
+  it('keeps the projectile threat readable while removing motion trails in reduced-motion mode', () => {
+    const graphics = createRecordingGraphics()
+
+    renderEnemyProjectiles(graphics, [{
+      x: 100,
+      y: 80,
+      velocityX: -92,
+      velocityY: 0,
+      radius: 8,
+    }], true)
+
+    expect(graphics.calls.filter((call) => call.startsWith('lineBetween:'))).toHaveLength(0)
+    expect(graphics.calls).toContain('fillCircle:100:80:8')
+    expect(graphics.calls.filter((call) => call.startsWith('fillTriangle:'))).toHaveLength(1)
+    expect(graphics.calls).toContain('strokeCircle:100:80:10')
   })
 })

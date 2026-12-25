@@ -76,7 +76,7 @@ import {
   type DemonLairState,
   type QingShiRidgeTerrainLayout,
 } from '../domain/qingshiEventsAndTerrain'
-import { createInputIntent, type InputIntent } from '../domain/inputIntent'
+import { advanceMovementVelocity, createInputIntent, type InputIntent, type MovementVelocity } from '../domain/inputIntent'
 import type { BaseArtifactId } from '../domain/initialArtifactSelection'
 import type { OnboardingStep } from '../domain/onboardingProgress'
 import { advancePlayerDamageState, PROTECTIVE_SPELL_KNOCKBACK_RADIUS, resolvePlayerDamage, type PlayerDamageKind } from '../domain/playerDamageRules'
@@ -416,6 +416,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private endingPresentationElapsedMs = 0
   private playerMotionPhase = 0
   private playerFacingX = 0
+  private playerVelocity: MovementVelocity = { x: 0, y: 0 }
   private wasPlayerMoving = false
   private lastPlayerStepIndex = -1
   private spellCastVisualRemainingMs = 0
@@ -621,6 +622,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   setInputIntent(intent: InputIntent) {
     if (this.paused || this.ended || this.build.decision?.type === 'initial-artifact-selection') {
       this.inputIntent = createInputIntent()
+      this.playerVelocity = { x: 0, y: 0 }
       return
     }
 
@@ -795,6 +797,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.paused = paused
     if (paused) {
       this.inputIntent = createInputIntent()
+      this.playerVelocity = { x: 0, y: 0 }
     }
   }
 
@@ -1106,11 +1109,15 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
     const previousX = this.player.x
     const previousY = this.player.y
-    const distance = PLAYER_SPEED * speedMultiplier * (stepMs / 1_000)
     const { moveX, moveY } = this.inputIntent
     if (Math.abs(moveX) > 0.1) this.playerFacingX = moveX
-    this.player.x = Phaser.Math.Clamp(previousX + moveX * distance, 28, WORLD_SIZE - 28)
-    this.player.y = Phaser.Math.Clamp(previousY + moveY * distance, 28, WORLD_SIZE - 28)
+    this.playerVelocity = advanceMovementVelocity(
+      this.playerVelocity,
+      { x: moveX * PLAYER_SPEED * speedMultiplier, y: moveY * PLAYER_SPEED * speedMultiplier },
+      stepMs,
+    )
+    this.player.x = Phaser.Math.Clamp(previousX + this.playerVelocity.x * (stepMs / 1_000), 28, WORLD_SIZE - 28)
+    this.player.y = Phaser.Math.Clamp(previousY + this.playerVelocity.y * (stepMs / 1_000), 28, WORLD_SIZE - 28)
     const travelled = Phaser.Math.Distance.Between(previousX, previousY, this.player.x, this.player.y)
     const moving = travelled > 0
     if (moving) {
@@ -2435,6 +2442,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     renderProjectileLayerEnemyProjectiles(
       this.graphics as ProjectileGraphics,
       frame.enemyProjectiles.filter((projectile) => this.isWithinRenderView(projectile.x, projectile.y, projectile.radius + 12)),
+      frame.reducedMotion,
     )
 
     for (const [index, enemy] of frame.enemies.entries()) {

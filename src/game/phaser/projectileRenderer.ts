@@ -38,17 +38,20 @@ const ARTIFACT_COMBAT_ICON_INDEX: Readonly<Record<ArtifactId, number>> = {
 export function renderEnemyProjectiles(
   graphics: ProjectileGraphics,
   projectiles: readonly PositionedEnemyProjectilePresentation[],
+  reducedMotion: boolean,
 ) {
   for (const projectile of projectiles) {
     const velocityLength = Math.hypot(projectile.velocityX, projectile.velocityY) || 1
     const directionX = projectile.velocityX / velocityLength
     const directionY = projectile.velocityY / velocityLength
-    const trailLength = Math.max(18, Math.min(42, velocityLength * 0.18))
+    const trailLength = reducedMotion ? 0 : Math.max(18, Math.min(42, velocityLength * 0.18))
     const tailX = projectile.x - directionX * trailLength
     const tailY = projectile.y - directionY * trailLength
 
-    graphics.lineStyle(4, 0x8b5cf6, 0.22).lineBetween(tailX, tailY, projectile.x, projectile.y)
-    graphics.lineStyle(2, 0xe9d5ff, 0.76).lineBetween(tailX, tailY, projectile.x, projectile.y)
+    if (!reducedMotion) {
+      graphics.lineStyle(4, 0x8b5cf6, 0.22).lineBetween(tailX, tailY, projectile.x, projectile.y)
+      graphics.lineStyle(2, 0xe9d5ff, 0.76).lineBetween(tailX, tailY, projectile.x, projectile.y)
+    }
     graphics.fillStyle(0xc084fc, 0.82).fillCircle(projectile.x, projectile.y, projectile.radius)
     graphics.fillStyle(0xf5d0fe, 0.94).fillCircle(
       projectile.x - directionX * projectile.radius * 0.28,
