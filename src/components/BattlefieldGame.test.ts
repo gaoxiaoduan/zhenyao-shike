@@ -86,6 +86,33 @@ describe('BattlefieldGame input adapter', () => {
     wrapper.unmount()
   })
 
+  it('shows a polished loading state until the battle runtime publishes its first decision', async () => {
+    const wrapper = mount(BattlefieldGame, {
+      props: { settings: DEFAULT_GAME_SETTINGS, showOnboarding: false },
+    })
+
+    expect(wrapper.get('[aria-label="战场加载中"]').text()).toContain('战场正在苏醒')
+
+    battleHarness.onSnapshot?.({
+      lifecycle: 'active',
+      viewport: testViewport,
+      pause: { active: true, presentation: 'decision' },
+      decision: {
+        type: 'initial-artifact-selection',
+        id: 'decision-loading',
+        candidates: [],
+      },
+      hud: null,
+      onboardingStep: null,
+      onboardingCompleted: true,
+      result: null,
+    })
+    await nextTick()
+
+    expect(wrapper.find('[aria-label="战场加载中"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('lets the browser facts adapter own blur and page visibility while manual pause still clears input', () => {
     const wrapper = mount(BattlefieldGame, {
       props: { settings: DEFAULT_GAME_SETTINGS, showOnboarding: false },

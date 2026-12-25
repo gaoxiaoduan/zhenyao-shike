@@ -114,6 +114,10 @@ function recordE2eInstrumentation(snapshot: BattleInstrumentationSnapshot) {
 
 const initialSelectionOpen = computed(() => initialDecision.value !== null)
 const upgradeModalOpen = computed(() => upgradeDecision.value !== null || ascensionDecision.value !== null)
+const battleReady = computed(() => sessionSnapshot.value.hud !== null
+  || sessionSnapshot.value.decision !== null
+  || sessionSnapshot.value.result !== null)
+const loadingReducedMotion = computed(() => props.settings.reducedMotion)
 const onboardingStep = computed(() => props.showOnboarding ? sessionSnapshot.value.onboardingStep : null)
 const pausePresentation = computed(() => sessionSnapshot.value.pause.presentation)
 const pauseOverlayOpen = computed(() => pausePresentation.value === 'manual'
@@ -395,6 +399,23 @@ onUnmounted(() => {
       />
     </div>
 
+    <div
+      v-if="!battleReady"
+      class="battlefield__loading"
+      :class="{ 'battlefield__loading--reduced': loadingReducedMotion }"
+      role="status"
+      aria-live="polite"
+      aria-label="战场加载中"
+    >
+      <div class="battlefield__loading-card">
+        <span class="battlefield__loading-seal" aria-hidden="true">十</span>
+        <p class="battlefield__loading-eyebrow">青石岭 · 镇妖法阵</p>
+        <strong>战场正在苏醒</strong>
+        <span>正在铺开山径与妖气，稍候片刻。</span>
+        <i aria-hidden="true"><b /></i>
+      </div>
+    </div>
+
     <div class="battlefield__tools">
       <div class="battlefield__toolbar flex gap-2">
         <button class="battlefield__tool-button" type="button" @click="emit('toggleFullscreen')">
@@ -525,6 +546,95 @@ onUnmounted(() => {
   text-align: center;
   transform: translate(-50%, -50%);
   backdrop-filter: blur(8px);
+}
+
+.battlefield__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 42%, rgb(33 66 48 / 0.3), transparent 34%),
+    rgb(3 10 7 / 0.82);
+  backdrop-filter: blur(7px);
+}
+
+.battlefield__loading-card {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  width: min(21rem, calc(100% - 2rem));
+  border: 1px solid rgb(245 216 138 / 0.32);
+  border-radius: 0.45rem;
+  background: linear-gradient(145deg, rgb(20 39 29 / 0.96), rgb(6 17 12 / 0.96));
+  padding: 1.5rem 1.25rem 1.35rem;
+  color: #f5f5f4;
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.48), inset 0 1px rgb(255 255 255 / 0.07);
+}
+
+.battlefield__loading-seal {
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  border: 1px solid rgb(245 216 138 / 0.68);
+  border-radius: 50%;
+  color: #f5d88a;
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 1.35rem;
+  box-shadow: 0 0 1.5rem rgb(245 216 138 / 0.16);
+}
+
+.battlefield__loading-eyebrow {
+  margin: 0.15rem 0 0;
+  color: rgb(245 216 138 / 0.76);
+  font-size: 0.62rem;
+  letter-spacing: 0.3em;
+}
+
+.battlefield__loading-card strong {
+  font-family: "STKaiti", "KaiTi", serif;
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: #fff3c4;
+}
+
+.battlefield__loading-card > span:not(.battlefield__loading-seal) {
+  color: rgb(231 229 228 / 0.68);
+  font-size: 0.78rem;
+}
+
+.battlefield__loading-card i {
+  position: relative;
+  display: block;
+  width: 9rem;
+  height: 0.2rem;
+  margin-top: 0.45rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(245 216 138 / 0.14);
+}
+
+.battlefield__loading-card i b {
+  position: absolute;
+  inset: 0 auto 0 -35%;
+  width: 35%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, #f5d88a, transparent);
+  animation: battlefield-loading-sweep 1.25s ease-in-out infinite;
+}
+
+.battlefield__loading--reduced .battlefield__loading-card i b {
+  inset: 0;
+  width: 100%;
+  animation: none;
+  background: #f5d88a;
+  opacity: 0.72;
+}
+
+@keyframes battlefield-loading-sweep {
+  to { transform: translateX(385%); }
 }
 
 .battlefield__ending small { color: rgb(253 230 138 / 0.62); font-size: 0.65rem; letter-spacing: 0.28em; }
