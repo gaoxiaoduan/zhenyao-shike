@@ -236,7 +236,7 @@ describe('BattlefieldGame input adapter', () => {
     await nextTick()
 
     expect(battleHarness.session.clearInputIntent).not.toHaveBeenCalled()
-    await wrapper.get('[aria-label="法器突破与构筑升级"]').trigger('keydown', { key: '1' })
+    await wrapper.get('[aria-labelledby="upgrade-selection-title"]').trigger('keydown', { key: '1' })
 
     expect(battleHarness.session.selectUpgrade).toHaveBeenCalledWith('decision-upgrade', choices[0]!.choiceId)
     wrapper.unmount()
