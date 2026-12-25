@@ -50,7 +50,8 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
     class="upgrade-selection absolute inset-0 z-50 grid place-items-center bg-stone-950/85 p-5 backdrop-blur-md"
     role="dialog"
     aria-modal="true"
-    aria-label="法器突破与构筑升级"
+    aria-labelledby="upgrade-selection-title"
+    aria-describedby="upgrade-selection-description"
     tabindex="-1"
     @keydown="handleChoiceHotkey"
   >
@@ -58,10 +59,10 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
       <p class="text-center text-sm tracking-[0.35em] text-amber-200/80">
         {{ isZhouTian ? '法器满阶 · 周天运转' : '灵蕴满溢 · 领悟升级' }}
       </p>
-      <h2 class="mt-2 text-center font-serif text-3xl font-bold text-amber-50 sm:text-4xl">
+      <h2 id="upgrade-selection-title" class="mt-2 text-center font-serif text-3xl font-bold text-amber-50 sm:text-4xl">
         {{ isZhouTian ? '周天运转 强化自身' : '择一参悟' }}
       </h2>
-      <p class="upgrade-selection__lead mx-auto mt-3 max-w-xl text-center text-sm leading-6 text-stone-300">
+      <p id="upgrade-selection-description" class="upgrade-selection__lead mx-auto mt-3 max-w-xl text-center text-sm leading-6 text-stone-300">
         {{
           isZhouTian
             ? '法器已达最高境界，借周天运转淬炼自身（御器、行气、炼体各可强化 3 次）。'
@@ -75,6 +76,7 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
           :key="choice.choiceId"
           class="upgrade-selection__choice group relative flex flex-col justify-between rounded-lg border border-amber-100/25 bg-stone-950/45 p-5 text-left transition hover:-translate-y-1 hover:border-amber-200 hover:bg-amber-950/20 hover:shadow-[0_0_24px_rgba(245,158,11,0.15)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200"
           type="button"
+          :aria-keyshortcuts="String(choices.indexOf(choice) + 1)"
           @click="emit('select', choice.choiceId)"
         >
           <div>
@@ -177,6 +179,7 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
             :key="ascension.choiceId"
             class="upgrade-selection__ascension-choice rounded-md border border-fuchsia-200/30 bg-stone-950/35 p-4 text-left transition hover:-translate-y-0.5 hover:border-fuchsia-200/75 hover:bg-fuchsia-950/30 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fuchsia-200"
             type="button"
+            :aria-keyshortcuts="choices.length === 0 && index < 3 ? String(index + 1) : undefined"
             @click="emit('selectAscension', ascension.choiceId)"
           >
             <span class="flex items-center gap-3">
