@@ -16,6 +16,13 @@ interface ToneSpec {
   readonly detune?: number
 }
 
+// The shield clip is fetched after audio unlock. Keep a short local cue ready
+// so the first blocked cast still gets an immediate response while it loads.
+const SPELL_BLOCKED_FALLBACK: readonly ToneSpec[] = [
+  { frequency: 880, endFrequency: 520, duration: 0.1, gain: 0.11, wave: 'triangle' },
+  { frequency: 196, endFrequency: 98, duration: 0.14, gain: 0.08, wave: 'sine' },
+]
+
 const EFFECT_TONES: Record<Exclude<SoundCue, 'spell-blocked'>, readonly ToneSpec[]> = {
   'ui-confirm': [{ frequency: 440, endFrequency: 660, duration: 0.12, gain: 0.18, wave: 'sine' }],
   'ui-back': [{ frequency: 330, endFrequency: 220, duration: 0.12, gain: 0.14, wave: 'sine' }],
@@ -223,7 +230,7 @@ export function createBrowserAudioOutput(): AudioOutput {
   }
 
   function playWardImpact(volume: number) {
-    if (!context || !sfxGain || !wardImpact || activeVoices >= 14 || volume <= 0) return
+    if (!context || !sfxGain || !wardImpact || activeVoices >= 14 || volume <= 0) return false
     const source = context.createBufferSource()
     const gain = context.createGain()
     source.buffer = wardImpact
@@ -236,6 +243,7 @@ export function createBrowserAudioOutput(): AudioOutput {
       gain.disconnect()
     }, { once: true })
     source.start()
+    return true
   }
 
   return {
@@ -267,7 +275,11 @@ export function createBrowserAudioOutput(): AudioOutput {
         return
       }
       if (cue === 'spell-blocked') {
-        playWardImpact(volume)
+        if (!playWardImpact(volume)) {
+          for (const tone of SPELL_BLOCKED_FALLBACK) {
+            createTone(sfxGain, tone, volume, 'high')
+          }
+        }
         return
       }
       const priority = soundCuePriority(cue)
