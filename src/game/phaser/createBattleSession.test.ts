@@ -19,7 +19,7 @@ import { createRunProgress, GROWTH_PHASE_DURATION_MS, type RunProgress } from '.
 import { WOLF_KING_INTRO_DURATION_MS, type WolfKingEncounter } from '../domain/wolfKingRules'
 import { computeBattleViewport } from '../platform/viewportPolicy'
 import type { BattleRuntimeOutput } from '../session/GameSession'
-import { advanceAttackTimer, createBattleRuntimeAdapter, QingShiRidgeScene, recycleActiveItems } from './createBattleSession'
+import { advanceAttackTimer, createBattleRuntimeAdapter, QingShiRidgeScene, recycleActiveItems, registerKillStreak, tickKillStreak } from './createBattleSession'
 
 vi.mock('phaser', () => ({
   Scene: class Scene {},
@@ -82,6 +82,12 @@ function createProjectileScene() {
 }
 
 describe('Phaser battle runtime adapter', () => {
+  it('keeps a short kill streak window and resets it after the window expires', () => {
+    expect(registerKillStreak(0, 0)).toEqual({ count: 1, remainingMs: 1800 })
+    expect(registerKillStreak(1, 900)).toEqual({ count: 2, remainingMs: 1800 })
+    expect(tickKillStreak(2, 1_800, 1_799)).toEqual({ count: 2, remainingMs: 1 })
+    expect(tickKillStreak(2, 1_800, 1_800)).toEqual({ count: 0, remainingMs: 0 })
+  })
   it('shows a pooled damage number for an enemy hit and recycles it after the feedback window', () => {
     const scene = new QingShiRidgeScene(() => undefined, computeBattleViewport({ width: 1280, height: 720, desktop: true }), false, 7301, 1)
     const text = { setText: vi.fn().mockReturnThis(), setColor: vi.fn().mockReturnThis(), setStroke: vi.fn().mockReturnThis(), setScale: vi.fn().mockReturnThis(), setPosition: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(), setVisible: vi.fn().mockReturnThis(), setActive: vi.fn().mockReturnThis(), setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() }
