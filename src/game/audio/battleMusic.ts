@@ -3,6 +3,7 @@ import wolfKingUrl from '../../assets/game/audio/wolf-king.m4a'
 import type { MusicStage } from './audioDirector'
 
 const TRANSITION_SECONDS = 0.55
+const DUCK_RELEASE_SECONDS = 0.18
 const AAC_PRIMING_SECONDS = 2_112 / 48_000
 const RIDGE_PATH = { url: ridgePathUrl, loopDuration: 52.24 }
 const WOLF_KING = { url: wolfKingUrl, loopDuration: 50.72 }
@@ -36,6 +37,22 @@ export function createBattleMusic(context: AudioContext, loadClip: (url: string)
   let current: LoopVoice | null = null
   let requestedUrl: string | null = null
   let requestedVolume = 0
+  let targetBusGain = 0
+  let duckUntil = 0
+  let duckAmount = 1
+
+  function normalizeDuck(now: number) {
+    if (duckUntil > 0 && now >= duckUntil) {
+      duckUntil = 0
+      duckAmount = 1
+    }
+    return duckAmount
+  }
+
+  function scheduleBusGain(now: number) {
+    const level = targetBusGain * normalizeDuck(now)
+    bus.gain.setTargetAtTime(level, now, 0.055)
+  }
 
   function fadeOut(now: number) {
     if (!current) return
@@ -53,7 +70,8 @@ export function createBattleMusic(context: AudioContext, loadClip: (url: string)
       const now = context.currentTime
       requestedUrl = mix?.track.url ?? null
       requestedVolume = volume
-      bus.gain.setTargetAtTime(mix ? mix.level * volume : 0, now, 0.055)
+      targetBusGain = mix ? mix.level * volume : 0
+      scheduleBusGain(now)
       if (!mix) {
         fadeOut(now)
         return
@@ -88,8 +106,21 @@ export function createBattleMusic(context: AudioContext, loadClip: (url: string)
         source.start(start, source.loopStart)
       })
     },
+    duck(durationMs = 260, amount = 0.48) {
+      if (targetBusGain <= 0) return
+      const now = context.currentTime
+      normalizeDuck(now)
+      duckAmount = Math.min(duckAmount, Math.max(0.2, Math.min(1, amount)))
+      duckUntil = Math.max(duckUntil, now + Math.max(0, durationMs) / 1_000)
+      bus.gain.cancelScheduledValues(now)
+      bus.gain.setTargetAtTime(targetBusGain * duckAmount, now, 0.012)
+      bus.gain.setTargetAtTime(targetBusGain, duckUntil, DUCK_RELEASE_SECONDS)
+    },
     dispose() {
       requestedUrl = null
+      targetBusGain = 0
+      duckUntil = 0
+      duckAmount = 1
       current?.source.stop()
       current = null
       filter.disconnect()

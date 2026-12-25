@@ -23,6 +23,20 @@ const SPELL_BLOCKED_FALLBACK: readonly ToneSpec[] = [
   { frequency: 196, endFrequency: 98, duration: 0.14, gain: 0.08, wave: 'sine' },
 ]
 
+const MUSIC_DUCK_CUES: ReadonlySet<SoundCue> = new Set([
+  'player-hurt',
+  'player-critical',
+  'artifact-ascended',
+  'boss-arrival',
+  'boss-howl',
+  'boss-enraged',
+  'boss-defeated',
+  'boss-charge-warning',
+  'boss-breach',
+  'event-alert',
+  'event-complete',
+])
+
 const EFFECT_TONES: Record<Exclude<SoundCue, 'spell-blocked'>, readonly ToneSpec[]> = {
   'ui-confirm': [{ frequency: 440, endFrequency: 660, duration: 0.12, gain: 0.18, wave: 'sine' }],
   'ui-back': [{ frequency: 330, endFrequency: 220, duration: 0.12, gain: 0.14, wave: 'sine' }],
@@ -283,6 +297,9 @@ export function createBrowserAudioOutput(): AudioOutput {
         return
       }
       const priority = soundCuePriority(cue)
+      if (priority === 'high' && MUSIC_DUCK_CUES.has(cue)) {
+        music?.duck(cue === 'boss-howl' || cue === 'boss-arrival' ? 420 : 260, cue === 'player-critical' ? 0.34 : 0.48)
+      }
       for (const tone of EFFECT_TONES[cue]) {
         createTone(sfxGain, tone, volume, priority)
       }
