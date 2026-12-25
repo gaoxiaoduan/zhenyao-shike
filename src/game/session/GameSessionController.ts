@@ -343,6 +343,10 @@ export function createGameSessionController(
   }
 
   function connectBrowserFacts(adapter: BrowserFactsAdapter) {
+    if (disposed || lifecycle !== 'active') {
+      adapter.dispose()
+      return
+    }
     if (browserFactsAdapter === adapter) {
       return
     }

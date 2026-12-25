@@ -645,4 +645,16 @@ describe('一局会话 external seam', () => {
     expect(runtime.destroy).toHaveBeenCalledOnce()
     expect(runtime.castSpell).not.toHaveBeenCalled()
   })
+
+  it('不会在会话结束后保留迟到的浏览器事实订阅', () => {
+    const created = createSession()
+    created.session.dispose()
+
+    const lateAdapter = createBrowserFactsAdapter(standardBrowserFacts).adapter
+    const subscribe = vi.spyOn(lateAdapter, 'subscribe')
+    created.connectBrowserFacts(lateAdapter)
+
+    expect(lateAdapter.dispose).toHaveBeenCalledOnce()
+    expect(subscribe).not.toHaveBeenCalled()
+  })
 })
