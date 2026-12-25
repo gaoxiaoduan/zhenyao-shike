@@ -82,6 +82,17 @@ function createProjectileScene() {
 }
 
 describe('Phaser battle runtime adapter', () => {
+  it('shows a pooled damage number for an enemy hit and recycles it after the feedback window', () => {
+    const scene = new QingShiRidgeScene(() => undefined, computeBattleViewport({ width: 1280, height: 720, desktop: true }), false, 7301, 1)
+    const text = { setText: vi.fn().mockReturnThis(), setColor: vi.fn().mockReturnThis(), setStroke: vi.fn().mockReturnThis(), setScale: vi.fn().mockReturnThis(), setPosition: vi.fn().mockReturnThis(), setAlpha: vi.fn().mockReturnThis(), setVisible: vi.fn().mockReturnThis(), setActive: vi.fn().mockReturnThis(), setOrigin: vi.fn().mockReturnThis(), setDepth: vi.fn().mockReturnThis() }
+    Object.assign(scene as unknown as { add: { text: () => typeof text }; combatNumbers: unknown[]; advanceCombatNumbers: (ms: number) => void }, { add: { text: () => text }, combatNumbers: [] })
+    const state = scene as unknown as { spawnCombatNumber: (x: number, y: number, damage: number, defeated: boolean, amplified: boolean) => void; advanceCombatNumbers: (ms: number) => void; combatNumberPool: unknown[]; combatNumbers: Array<{ remainingMs: number }> }
+    state.spawnCombatNumber(20, 30, 12, false, false)
+    expect(state.combatNumbers).toHaveLength(1)
+    state.advanceCombatNumbers(520)
+    expect(state.combatNumbers).toHaveLength(0)
+    expect(state.combatNumberPool).toHaveLength(1)
+  })
   it('recycles active pooled items without retaining stale active entries', () => {
     const active = [{ id: 'a' }, { id: 'b' }]
     const pool = [{ id: 'seed' }]

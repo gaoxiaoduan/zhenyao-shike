@@ -149,6 +149,10 @@ const BOSS_CAMERA_SHAKE_INTENSITY = 0.006
 const SWORD_WING_TARGET_LIMIT = 3
 const COMMON_ACTOR_ATLAS_FRAME_COUNT = 20
 const COMMON_ACTOR_ATLAS_FRAME_SIZE = 264
+const COMBAT_NUMBER_DURATION_MS = 520
+const COMBAT_NUMBER_RISE_DISTANCE = 30
+const COMBAT_NUMBER_ACTIVE_LIMIT = 16
+const COMBAT_NUMBER_COMPACT_LIMIT = 8
 
 export function advanceAttackTimer(currentMs: number, deltaMs: number, intervalMs: number) {
   const nextMs = Math.max(0, currentMs) + Math.max(0, deltaMs)
@@ -291,6 +295,16 @@ interface CombatBurst {
   radius: number
 }
 
+interface CombatNumber {
+  readonly text: Phaser.GameObjects.Text
+  x: number
+  y: number
+  remainingMs: number
+  durationMs: number
+  riseDistance: number
+  emphasis: boolean
+}
+
 /** Recycles every active item in place while preserving the existing pool order. */
 export function recycleActiveItems<T>(active: T[], pool: T[], reset?: (item: T) => void) {
   for (const item of active) {
@@ -332,6 +346,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private thunderEffectPool: ThunderEffect[] = []
   private combatBursts: CombatBurst[] = []
   private combatBurstPool: CombatBurst[] = []
+  private combatNumbers: CombatNumber[] = []
+  private combatNumberPool: CombatNumber[] = []
   private build: ArtifactBuildState
   private terrainLayout!: QingShiRidgeTerrainLayout
   private readonly discoveredLandmarkIds = new Set<string>()
@@ -461,6 +477,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         this.endingPresentationElapsedMs += stepMs
         this.presentationElapsedMs += stepMs
         this.advanceCombatBursts(stepMs)
+        this.advanceCombatNumbers(stepMs)
         this.renderBattlefield()
       }
       return
@@ -537,6 +554,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.pickupRadiusBoostRemainingMs = Math.max(0, this.pickupRadiusBoostRemainingMs - stepMs)
     this.hitAudioCooldownMs = Math.max(0, this.hitAudioCooldownMs - stepMs)
     this.advanceCombatBursts(stepMs)
+    this.advanceCombatNumbers(stepMs)
     this.arrayPulseRemainingMs = Math.max(0, this.arrayPulseRemainingMs - stepMs)
     this.hudElapsedMs += stepMs
 
@@ -795,6 +813,9 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     })
     recycleActiveItems(this.enemyProjectiles, this.enemyProjectilePool)
     recycleActiveItems(this.thunderEffects, this.thunderEffectPool)
+    recycleActiveItems(this.combatNumbers, this.combatNumberPool, (number) => {
+      number.text.setVisible(false).setActive(false)
+    })
     this.recalledSpiritExperience = 0
     this.spiritClusters.length = 0
     this.updateHudText()
@@ -1934,9 +1955,12 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private damageEnemy(enemy: Enemy, damage: number, impactX: number, impactY: number) {
-    enemy.health = resolveDamage(enemy.health, Math.round(damage * enemy.vulnerableMultiplier))
+    const resolvedDamage = Math.round(damage * enemy.vulnerableMultiplier)
+    const appliedDamage = Math.min(enemy.health, Math.max(0, resolvedDamage))
+    enemy.health = resolveDamage(enemy.health, resolvedDamage)
     enemy.hitFlashMs = this.reducedMotion ? 0 : 80
     this.spawnCombatBurst('hit', enemy.x, enemy.y, enemy.color, 120, enemy.radius + 8)
+    this.spawnCombatNumber(enemy.x, enemy.y - enemy.radius * 0.7, appliedDamage, enemy.health <= 0, enemy.vulnerableMultiplier > 1)
     if (this.hitAudioCooldownMs === 0) {
       this.emitAudio('ordinary-hit')
       this.hitAudioCooldownMs = 70
@@ -1993,6 +2017,76 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       }
     }
     this.combatBursts.length = activeCount
+  }
+
+  private spawnCombatNumber(x: number, y: number, damage: number, defeated: boolean, amplified: boolean) {
+    if (damage <= 0) {
+      return
+    }
+    if (!this.add?.text) {
+      return
+    }
+    const limit = this.viewport.compact ? COMBAT_NUMBER_COMPACT_LIMIT : COMBAT_NUMBER_ACTIVE_LIMIT
+    if (this.combatNumbers.length >= limit) {
+      const oldest = this.combatNumbers.shift()
+      if (oldest) {
+        oldest.text.setVisible(false).setActive(false)
+        this.combatNumberPool.push(oldest)
+      }
+    }
+    const number = this.combatNumberPool.pop() ?? {
+      text: this.add.text(x, y, '', {
+        color: '#fef3c7',
+        fontFamily: 'ui-monospace, monospace',
+        fontSize: '14px',
+        fontStyle: 'bold',
+        stroke: '#1c1917',
+        strokeThickness: 4,
+      }).setOrigin(0.5).setDepth(7).setVisible(false),
+      x,
+      y,
+      remainingMs: 0,
+      durationMs: COMBAT_NUMBER_DURATION_MS,
+      riseDistance: COMBAT_NUMBER_RISE_DISTANCE,
+      emphasis: false,
+    }
+    number.x = x
+    number.y = y
+    number.remainingMs = COMBAT_NUMBER_DURATION_MS
+    number.durationMs = COMBAT_NUMBER_DURATION_MS
+    number.riseDistance = this.reducedMotion ? 0 : defeated ? COMBAT_NUMBER_RISE_DISTANCE * 1.2 : COMBAT_NUMBER_RISE_DISTANCE
+    number.emphasis = defeated || amplified
+    number.text
+      .setText(defeated ? ('-' + damage + ' 斩妖') : ('-' + damage))
+      .setColor(defeated ? '#fde68a' : amplified ? '#fbbf24' : '#fef3c7')
+      .setStroke('#1c1917', defeated ? 5 : 4)
+      .setScale(defeated ? 1.12 : amplified ? 1.04 : 1)
+      .setPosition(x, y)
+      .setAlpha(1)
+      .setVisible(true)
+      .setActive(true)
+    this.combatNumbers.push(number)
+  }
+
+  private advanceCombatNumbers(stepMs: number) {
+    const activeCount = this.combatNumbers.length
+    let writeIndex = 0
+    for (let readIndex = 0; readIndex < activeCount; readIndex += 1) {
+      const number = this.combatNumbers[readIndex]
+      number.remainingMs -= stepMs
+      if (number.remainingMs > 0) {
+        const progress = 1 - number.remainingMs / number.durationMs
+        number.text
+          .setPosition(number.x, number.y - number.riseDistance * progress)
+          .setAlpha(Math.max(0.05, 1 - progress))
+        this.combatNumbers[writeIndex] = number
+        writeIndex += 1
+        continue
+      }
+      number.text.setVisible(false).setActive(false)
+      this.combatNumberPool.push(number)
+    }
+    this.combatNumbers.length = writeIndex
   }
 
   private completeOnboardingStep(step: OnboardingStep) {
@@ -2316,6 +2410,13 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
     const presentationFrame = this.resolvePresentationFrame()
     this.present(presentationFrame)
+    for (const number of this.combatNumbers) {
+      if (this.isWithinRenderView(number.x, number.y, 56)) {
+        number.text.setVisible(true)
+      } else {
+        number.text.setVisible(false)
+      }
+    }
 
     this.reportInstrumentation(presentationFrame)
   }
