@@ -1994,6 +1994,9 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       const killStreak = registerKillStreak(this.killStreak, this.killStreakRemainingMs)
       this.killStreak = killStreak.count
       this.killStreakRemainingMs = killStreak.remainingMs
+      if (this.killStreak >= 2) {
+        this.emitAudio('kill-streak')
+      }
     }
     enemy.hitFlashMs = this.reducedMotion ? 0 : 80
     this.spawnCombatBurst('hit', enemy.x, enemy.y, enemy.color, 120, enemy.radius + 8)

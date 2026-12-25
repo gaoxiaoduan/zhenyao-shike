@@ -15,6 +15,7 @@ export type SoundCue =
   | 'sky-thunder-cast'
   | 'ordinary-hit'
   | 'enemy-defeated'
+  | 'kill-streak'
   | 'boar-charge'
   | 'mist-shot'
   | 'elite-warning'
@@ -63,6 +64,7 @@ export interface AudioDirector {
 const CUE_THROTTLE_MS: Partial<Record<SoundCue, number>> = {
   'ordinary-hit': 80,
   'enemy-defeated': 60,
+  'kill-streak': 220,
   'spirit-collected': 45,
   'player-step': 140,
   'player-hurt': 180,
@@ -115,6 +117,7 @@ const HIGH_PRIORITY_CUES: ReadonlySet<SoundCue> = new Set([
   'lingquan-complete',
   'lair-destroyed',
   'event-complete',
+  'kill-streak',
 ])
 
 export function soundCuePriority(cue: SoundCue): 'high' | 'normal' {

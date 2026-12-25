@@ -23,6 +23,7 @@ describe('audio director', () => {
     expect(soundCuePriority('ordinary-hit')).toBe('normal')
     expect(soundCuePriority('boss-howl')).toBe('high')
     expect(soundCuePriority('sky-thunder-cast')).toBe('high')
+    expect(soundCuePriority('kill-streak')).toBe('high')
   })
 
   it('aggregates rapid ordinary hits while preserving the agreed effect volume', async () => {

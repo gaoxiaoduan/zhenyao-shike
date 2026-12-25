@@ -35,6 +35,7 @@ const MUSIC_DUCK_CUES: ReadonlySet<SoundCue> = new Set([
   'boss-breach',
   'event-alert',
   'event-complete',
+  'kill-streak',
 ])
 
 const EFFECT_TONES: Record<Exclude<SoundCue, 'spell-blocked'>, readonly ToneSpec[]> = {
@@ -61,6 +62,10 @@ const EFFECT_TONES: Record<Exclude<SoundCue, 'spell-blocked'>, readonly ToneSpec
   ],
   'ordinary-hit': [{ frequency: 150, endFrequency: 92, duration: 0.07, gain: 0.12, wave: 'square' }],
   'enemy-defeated': [{ frequency: 240, endFrequency: 120, duration: 0.13, gain: 0.15, wave: 'triangle' }],
+  'kill-streak': [
+    { frequency: 523.25, endFrequency: 783.99, duration: 0.16, gain: 0.14, wave: 'triangle' },
+    { frequency: 1_046.5, endFrequency: 1_396.91, duration: 0.12, gain: 0.08, wave: 'sine' },
+  ],
   'boar-charge': [{ frequency: 130, endFrequency: 76, duration: 0.28, gain: 0.16, wave: 'sawtooth' }],
   'mist-shot': [{ frequency: 420, endFrequency: 210, duration: 0.24, gain: 0.1, wave: 'sine' }],
   'elite-warning': [
@@ -123,6 +128,7 @@ const NOISE_ACCENTS: Partial<Record<SoundCue, NoiseAccent>> = {
   'sword-cast': { duration: 0.045, filterFrequency: 3_200, gain: 0.08, type: 'highpass' },
   'ordinary-hit': { duration: 0.045, filterFrequency: 2_400, gain: 0.12, type: 'highpass' },
   'enemy-defeated': { duration: 0.12, filterFrequency: 1_100, gain: 0.09, type: 'bandpass' },
+  'kill-streak': { duration: 0.09, filterFrequency: 2_800, gain: 0.07, type: 'highpass' },
   'thunder-cast': { duration: 0.22, filterFrequency: 340, gain: 0.16, type: 'lowpass' },
   'sky-thunder-cast': { duration: 0.34, filterFrequency: 260, gain: 0.2, type: 'lowpass' },
   'boss-charge-start': { duration: 0.18, filterFrequency: 420, gain: 0.12, type: 'lowpass' },
