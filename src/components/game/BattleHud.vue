@@ -374,7 +374,7 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 
 .battle-hud__compact-spell {
   position: absolute;
-  top: max(0.6rem, env(safe-area-inset-top));
+  top: max(10rem, calc(env(safe-area-inset-top) + 9rem));
   right: max(0.6rem, env(safe-area-inset-right));
   display: flex;
   align-items: center;
