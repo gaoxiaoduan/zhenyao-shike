@@ -400,7 +400,7 @@ onUnmounted(() => {
     </div>
 
     <div
-      v-if="!battleReady"
+      v-if="!battleReady && !pauseOverlayOpen"
       class="battlefield__loading"
       :class="{ 'battlefield__loading--reduced': loadingReducedMotion }"
       role="status"

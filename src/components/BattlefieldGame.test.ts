@@ -113,6 +113,28 @@ describe('BattlefieldGame input adapter', () => {
     wrapper.unmount()
   })
 
+  it('lets an orientation pause take precedence over the loading card', async () => {
+    const wrapper = mount(BattlefieldGame, {
+      props: { settings: DEFAULT_GAME_SETTINGS, showOnboarding: false },
+    })
+
+    battleHarness.onSnapshot?.({
+      lifecycle: 'active',
+      viewport: testViewport,
+      pause: { active: true, presentation: 'orientation' },
+      decision: null,
+      hud: null,
+      onboardingStep: null,
+      onboardingCompleted: false,
+      result: null,
+    })
+    await nextTick()
+
+    expect(wrapper.find('[aria-label="战场加载中"]').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="历练暂停"]').text()).toContain('请旋转设备')
+    wrapper.unmount()
+  })
+
   it('lets the browser facts adapter own blur and page visibility while manual pause still clears input', () => {
     const wrapper = mount(BattlefieldGame, {
       props: { settings: DEFAULT_GAME_SETTINGS, showOnboarding: false },
