@@ -31,6 +31,8 @@ export interface BattleHudSnapshot {
   readonly pickupRadiusBoostRemainingMs?: number
   readonly killStreak?: number
   readonly killStreakRemainingMs?: number
+  readonly buildFeedback?: string
+  readonly buildFeedbackRemainingMs?: number
   readonly boss?: BossHudSnapshot
   readonly battlefieldEvent?: BattlefieldEventSnapshot
   readonly artifacts: readonly RunArtifactSummary[]

@@ -154,6 +154,7 @@ const COMBAT_NUMBER_RISE_DISTANCE = 30
 const COMBAT_NUMBER_ACTIVE_LIMIT = 16
 const COMBAT_NUMBER_COMPACT_LIMIT = 8
 const KILL_STREAK_WINDOW_MS = 1_800
+const BUILD_FEEDBACK_DURATION_MS = 1_800
 
 export function advanceAttackTimer(currentMs: number, deltaMs: number, intervalMs: number) {
   const nextMs = Math.max(0, currentMs) + Math.max(0, deltaMs)
@@ -366,6 +367,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private combatNumberPool: CombatNumber[] = []
   private killStreak = 0
   private killStreakRemainingMs = 0
+  private buildFeedback: string | null = null
+  private buildFeedbackRemainingMs = 0
   private build: ArtifactBuildState
   private terrainLayout!: QingShiRidgeTerrainLayout
   private readonly discoveredLandmarkIds = new Set<string>()
@@ -574,6 +577,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     const killStreak = tickKillStreak(this.killStreak, this.killStreakRemainingMs, stepMs)
     this.killStreak = killStreak.count
     this.killStreakRemainingMs = killStreak.remainingMs
+    this.buildFeedbackRemainingMs = Math.max(0, this.buildFeedbackRemainingMs - stepMs)
+    if (this.buildFeedbackRemainingMs === 0) this.buildFeedback = null
     this.advanceCombatBursts(stepMs)
     this.advanceCombatNumbers(stepMs)
     this.arrayPulseRemainingMs = Math.max(0, this.arrayPulseRemainingMs - stepMs)
@@ -654,6 +659,9 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   selectUpgrade(choiceId: string) {
+    const choice = this.build.decision?.type === 'upgrade'
+      ? this.build.decision.choices.find((candidate) => candidate.choiceId === choiceId)
+      : undefined
     const result = applyArtifactBuildAction(this.build, {
       type: 'select-upgrade',
       choiceId,
@@ -663,6 +671,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
 
     this.applyBuildTransition(result)
+    this.buildFeedback = choice ? `构筑强化 · ${choice.name}` : '构筑强化完成'
+    this.buildFeedbackRemainingMs = BUILD_FEEDBACK_DURATION_MS
     this.emitAudio('ui-confirm')
     this.updateHudText()
     this.reportArtifactBuildDecision()
@@ -693,6 +703,9 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   selectAscension(choiceId: string) {
+    const choice = this.build.decision?.type === 'ascension'
+      ? this.build.decision.choices.find((candidate) => candidate.choiceId === choiceId)
+      : undefined
     const result = applyArtifactBuildAction(this.build, {
       type: 'select-ascension',
       choiceId,
@@ -702,6 +715,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
 
     this.applyBuildTransition(result)
+    this.buildFeedback = choice ? `升阶完成 · ${choice.name}` : '升阶完成'
+    this.buildFeedbackRemainingMs = BUILD_FEEDBACK_DURATION_MS
     this.emitAudio('artifact-ascended')
     this.updateHudText()
     this.reportArtifactBuildDecision()
@@ -2252,6 +2267,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         pickupRadiusBoostRemainingMs: this.pickupRadiusBoostRemainingMs,
         killStreak: this.killStreak,
         killStreakRemainingMs: this.killStreakRemainingMs,
+        buildFeedback: this.buildFeedbackRemainingMs > 0 ? this.buildFeedback ?? undefined : undefined,
+        buildFeedbackRemainingMs: this.buildFeedbackRemainingMs,
         battlefieldEvent,
         boss: this.boss
           ? {

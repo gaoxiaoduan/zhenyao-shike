@@ -55,6 +55,7 @@ const killStreakCount = computed(() => Math.max(0, Math.floor(props.snapshot?.ki
 const killStreakRemainingMs = computed(() => Math.max(0, props.snapshot?.killStreakRemainingMs ?? 0))
 const killStreakActive = computed(() => killStreakCount.value > 0 && killStreakRemainingMs.value > 0)
 const killStreakSeconds = computed(() => (killStreakRemainingMs.value / 1000).toFixed(1))
+const buildFeedbackActive = computed(() => Boolean(props.snapshot?.buildFeedback && (props.snapshot.buildFeedbackRemainingMs ?? 0) > 0))
 </script>
 
 <template>
@@ -92,6 +93,7 @@ const killStreakSeconds = computed(() => (killStreakRemainingMs.value / 1000).to
         </div>
         <div class="battle-hud__bar-labels"><span>生命</span><span>灵蕴</span></div>
       </section>
+      <aside v-if="buildFeedbackActive" class="battle-hud__build-feedback" role="status" aria-live="polite"><span aria-hidden="true">✦</span>{{ snapshot?.buildFeedback }}</aside>
 
       <section v-if="snapshot?.boss && snapshot.boss.phase !== 'defeated'" class="battle-hud__boss" :class="{ 'battle-hud__boss--enraged': snapshot.boss.phase === 'enraged', 'battle-hud__boss--breach': bossBreachActive }" :aria-label="bossBreachActive ? '妖王生命，破绽开启' : '妖王生命'">
         <div class="battle-hud__boss-heading">
@@ -290,6 +292,8 @@ const killStreakSeconds = computed(() => (killStreakRemainingMs.value / 1000).to
 .battle-hud__boss small { display: block; margin-top: 0.3rem; color: #fef08a; font-size: 0.6rem; }
 .battle-hud__boss-breach { text-shadow: 0 0 0.65rem rgb(254 240 138 / 0.45); }
 .battle-hud__boss-breach span { margin-right: 0.25rem; color: #fde68a; }
+.battle-hud__build-feedback { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: min(22rem, 100%); border: 1px solid rgb(167 243 208 / 0.5); border-radius: 0.3rem; background: linear-gradient(90deg, rgb(9 45 32 / 0.9), rgb(14 31 24 / 0.84)); padding: 0.4rem 0.65rem; color: #d1fae5; box-shadow: 0 0 1.2rem rgb(16 185 129 / 0.14); font-size: 0.67rem; font-weight: 800; letter-spacing: 0.06em; }
+.battle-hud__build-feedback span { color: #fde68a; font-size: 0.8rem; }
 
 .battle-hud__wing {
   position: absolute;
