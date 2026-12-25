@@ -150,6 +150,15 @@ const SWORD_WING_TARGET_LIMIT = 3
 const COMMON_ACTOR_ATLAS_FRAME_COUNT = 20
 const COMMON_ACTOR_ATLAS_FRAME_SIZE = 264
 
+export function advanceAttackTimer(currentMs: number, deltaMs: number, intervalMs: number) {
+  const nextMs = Math.max(0, currentMs) + Math.max(0, deltaMs)
+  const interval = Math.max(1, intervalMs)
+  if (nextMs < interval) {
+    return { elapsedMs: nextMs, shouldAttack: false }
+  }
+  return { elapsedMs: nextMs - interval, shouldAttack: true }
+}
+
 function resolveCommonActorAtlas(frame: number) {
   const normalizedFrame = Math.max(0, Math.floor(frame))
   return normalizedFrame < COMMON_ACTOR_ATLAS_FRAME_COUNT
@@ -1434,27 +1443,27 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       const attackIntervalMs = stats.intervalMs * this.build.modifiers.attackIntervalMultiplier
 
       if (slot.id === 'qing-feng-jian-xia') {
-        this.swordElapsedMs += stepMs
-        if (this.swordElapsedMs >= attackIntervalMs) {
-          this.swordElapsedMs = 0
+        const timer = advanceAttackTimer(this.swordElapsedMs, stepMs, attackIntervalMs)
+        this.swordElapsedMs = timer.elapsedMs
+        if (timer.shouldAttack) {
           this.fireFlyingSword(stats)
         }
       } else if (slot.id === 'lei-zhuan-fu-ce' || slot.id === 'jiu-xiao-lei-zhen') {
-        this.thunderElapsedMs += stepMs
-        if (this.thunderElapsedMs >= attackIntervalMs) {
-          this.thunderElapsedMs = 0
+        const timer = advanceAttackTimer(this.thunderElapsedMs, stepMs, attackIntervalMs)
+        this.thunderElapsedMs = timer.elapsedMs
+        if (timer.shouldAttack) {
           this.fireThunderTalisman(stats, slot.id)
         }
       } else if (slot.id === 'si-xiang-zhen-qi' || slot.id === 'zhu-xie-jian-zhen') {
-        this.fourArrayElapsedMs += stepMs
-        if (this.fourArrayElapsedMs >= attackIntervalMs) {
-          this.fourArrayElapsedMs = 0
+        const timer = advanceAttackTimer(this.fourArrayElapsedMs, stepMs, attackIntervalMs)
+        this.fourArrayElapsedMs = timer.elapsedMs
+        if (timer.shouldAttack) {
           this.pulseFourArray(stats, slot.id)
         }
       } else if (slot.id === 'fu-yao-yu-yi' || slot.id === 'liu-guang-jian-yi') {
-        this.windBladeElapsedMs += stepMs
-        if (this.windBladeElapsedMs >= attackIntervalMs) {
-          this.windBladeElapsedMs = 0
+        const timer = advanceAttackTimer(this.windBladeElapsedMs, stepMs, attackIntervalMs)
+        this.windBladeElapsedMs = timer.elapsedMs
+        if (timer.shouldAttack) {
           this.fireWindBlades(stats, slot.id)
         }
       }

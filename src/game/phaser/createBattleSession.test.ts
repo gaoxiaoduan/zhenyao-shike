@@ -19,7 +19,7 @@ import { createRunProgress, GROWTH_PHASE_DURATION_MS, type RunProgress } from '.
 import { WOLF_KING_INTRO_DURATION_MS, type WolfKingEncounter } from '../domain/wolfKingRules'
 import { computeBattleViewport } from '../platform/viewportPolicy'
 import type { BattleRuntimeOutput } from '../session/GameSession'
-import { createBattleRuntimeAdapter, QingShiRidgeScene } from './createBattleSession'
+import { advanceAttackTimer, createBattleRuntimeAdapter, QingShiRidgeScene } from './createBattleSession'
 
 vi.mock('phaser', () => ({
   Scene: class Scene {},
@@ -82,6 +82,12 @@ function createProjectileScene() {
 }
 
 describe('Phaser battle runtime adapter', () => {
+  it('preserves attack timer remainder after a frame crosses the interval', () => {
+    expect(advanceAttackTimer(280, 50, 300)).toEqual({ elapsedMs: 30, shouldAttack: true })
+    expect(advanceAttackTimer(120, 50, 300)).toEqual({ elapsedMs: 170, shouldAttack: false })
+    expect(advanceAttackTimer(-40, 350, 300)).toEqual({ elapsedMs: 50, shouldAttack: true })
+  })
+
   it('maps every session runtime command without exposing the scene', () => {
     const scene = createScene()
     const game = {
