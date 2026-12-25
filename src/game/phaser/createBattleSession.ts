@@ -2243,6 +2243,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         spellShieldRemainingMs: this.shieldRemainingMs,
         hitProtectionRemainingMs: this.hitProtectionRemainingMs,
         pickupRadiusBoostRemainingMs: this.pickupRadiusBoostRemainingMs,
+        killStreak: this.killStreak,
+        killStreakRemainingMs: this.killStreakRemainingMs,
         battlefieldEvent,
         boss: this.boss
           ? {

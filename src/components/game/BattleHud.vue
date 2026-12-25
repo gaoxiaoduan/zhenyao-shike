@@ -51,6 +51,10 @@ const bossPhaseText = computed(() => {
   const phase = props.snapshot?.boss?.phase
   return phase === 'enraged' ? '狂月' : phase === 'arrival' ? '降临' : '决战'
 })
+const killStreakCount = computed(() => Math.max(0, Math.floor(props.snapshot?.killStreak ?? 0)))
+const killStreakRemainingMs = computed(() => Math.max(0, props.snapshot?.killStreakRemainingMs ?? 0))
+const killStreakActive = computed(() => killStreakCount.value > 0 && killStreakRemainingMs.value > 0)
+const killStreakSeconds = computed(() => (killStreakRemainingMs.value / 1000).toFixed(1))
 </script>
 
 <template>
@@ -152,6 +156,7 @@ const bossPhaseText = computed(() => {
         <kbd aria-label="术法快捷键">{{ spellKey }}</kbd>
       </div>
       <div v-if="snapshot?.hitProtectionRemainingMs" class="battle-hud__protection">受击保护 · {{ (snapshot.hitProtectionRemainingMs / 1000).toFixed(1) }} 秒</div>
+      <aside v-if="killStreakActive" class="battle-hud__streak" aria-label="连斩状态" aria-live="polite"><strong>连斩 ×{{ killStreakCount }}</strong><span>窗口 {{ killStreakSeconds }} 秒</span></aside>
     </aside>
 
     <aside v-if="props.compact" class="battle-hud__compact-spell" aria-label="术法状态">
@@ -171,6 +176,8 @@ const bossPhaseText = computed(() => {
       <strong>{{ compactPhaseLabel }}</strong>
       <span>{{ compactThreatLabel }}</span>
     </aside>
+
+    <aside v-if="props.compact && killStreakActive" class="battle-hud__compact-streak" aria-label="连斩状态" aria-live="polite"><strong>连斩 ×{{ killStreakCount }}</strong><span>{{ killStreakSeconds }} 秒</span></aside>
 
     <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan', 'battle-hud__event--travel': snapshot.battlefieldEvent.phase === 'travel', 'battle-hud__event--urgent': battlefieldEventUrgent }" aria-label="战场事件" aria-live="polite">
       <div class="battle-hud__event-heading"><strong>{{ snapshot.battlefieldEvent.name }}</strong><span>{{ battlefieldEventUrgent ? '紧迫 · ' : '' }}{{ snapshot.battlefieldEvent.phase === 'travel' ? '前往' : snapshot.battlefieldEvent.phase === 'guiding' ? '引导中' : '战斗中' }}</span></div>
@@ -367,6 +374,9 @@ const bossPhaseText = computed(() => {
 .battle-hud__spell-mask { position: absolute; inset: 0; border-radius: 0.4rem; background: conic-gradient(rgb(8 16 13 / 0.78) var(--spell-cooldown), transparent 0); pointer-events: none; }
 .battle-hud__shield-ring { position: absolute; inset: -0.25rem; border: 2px solid #bae6fd; border-radius: 0.55rem; opacity: 0.9; transform: rotate(-90deg); clip-path: polygon(0 0, var(--shield-progress) 0, var(--shield-progress) 100%, 0 100%); pointer-events: none; }
 .battle-hud__protection { margin-top: 0.45rem; color: #bae6fd; font-size: 0.6rem; text-align: right; }
+.battle-hud__streak { display: flex; align-items: baseline; justify-content: space-between; gap: 0.65rem; margin-top: 0.55rem; border: 1px solid rgb(251 191 36 / 0.55); border-radius: 0.28rem; background: linear-gradient(90deg, rgb(92 54 12 / 0.72), rgb(38 24 11 / 0.66)); padding: 0.38rem 0.45rem; color: #fef3c7; box-shadow: 0 0 1rem rgb(245 158 11 / 0.14); }
+.battle-hud__streak strong { color: #fde68a; font-size: 0.68rem; letter-spacing: 0.08em; }
+.battle-hud__streak span { color: rgb(254 243 199 / 0.72); font-family: ui-monospace, monospace; font-size: 0.56rem; }
 
 .battle-hud__event {
   position: absolute;
@@ -452,6 +462,9 @@ const bossPhaseText = computed(() => {
 
 .battle-hud__compact-meta strong { color: #fde68a; font-size: 0.62rem; letter-spacing: 0.08em; }
 .battle-hud__compact-meta span { color: rgb(209 250 229 / 0.72); font-family: ui-monospace, monospace; font-size: 0.55rem; }
+.battle-hud__compact-streak { position: absolute; top: max(8.15rem, calc(env(safe-area-inset-top) + 7.55rem)); left: max(0.6rem, env(safe-area-inset-left)); display: flex; align-items: center; gap: 0.5rem; border: 1px solid rgb(251 191 36 / 0.6); border-radius: 0.25rem; background: linear-gradient(90deg, rgb(70 43 12 / 0.9), rgb(20 16 10 / 0.76)); padding: 0.34rem 0.55rem; color: #fef3c7; box-shadow: 0 0 1rem rgb(245 158 11 / 0.16); backdrop-filter: blur(8px); }
+.battle-hud__compact-streak strong { color: #fde68a; font-size: 0.64rem; letter-spacing: 0.08em; }
+.battle-hud__compact-streak span { color: rgb(254 243 199 / 0.72); font-family: ui-monospace, monospace; font-size: 0.55rem; }
 
 @media (max-width: 28rem) {
   .battle-hud__compact-spell { width: auto; min-width: 0; }

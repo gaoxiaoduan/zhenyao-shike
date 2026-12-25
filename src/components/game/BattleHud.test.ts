@@ -24,6 +24,23 @@ function createSnapshot(health: number): BattleHudSnapshot {
   }
 }
 
+describe('BattleHud kill streak feedback', () => {
+  it('shows the active streak and remaining window in standard layout', () => {
+    const wrapper = mount(BattleHud, { props: { snapshot: { ...createSnapshot(100), killStreak: 3, killStreakRemainingMs: 1_250 }, keyBindings: DEFAULT_GAME_SETTINGS.keyBindings } })
+    const streak = wrapper.get('[aria-label="连斩状态"]')
+    expect(streak.text()).toContain('连斩 ×3')
+    expect(streak.text()).toContain('1.3 秒')
+  })
+
+  it('hides the streak after the window expires and keeps compact feedback readable', async () => {
+    const snapshot = { ...createSnapshot(100), killStreak: 2, killStreakRemainingMs: 400 }
+    const wrapper = mount(BattleHud, { props: { snapshot, compact: true, keyBindings: DEFAULT_GAME_SETTINGS.keyBindings } })
+    expect(wrapper.get('[aria-label="连斩状态"]').text()).toContain('连斩 ×2')
+    await wrapper.setProps({ snapshot: { ...snapshot, killStreak: 0, killStreakRemainingMs: 0 } })
+    expect(wrapper.find('[aria-label="连斩状态"]').exists()).toBe(false)
+  })
+})
+
 describe('BattleHud critical health feedback', () => {
   it('surfaces a persistent critical state at or below thirty percent health', () => {
     const wrapper = mount(BattleHud, {

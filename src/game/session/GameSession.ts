@@ -29,6 +29,8 @@ export interface BattleHudSnapshot {
   readonly spellShieldRemainingMs?: number
   readonly hitProtectionRemainingMs?: number
   readonly pickupRadiusBoostRemainingMs?: number
+  readonly killStreak?: number
+  readonly killStreakRemainingMs?: number
   readonly boss?: BossHudSnapshot
   readonly battlefieldEvent?: BattlefieldEventSnapshot
   readonly artifacts: readonly RunArtifactSummary[]
