@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createInputIntent, INPUT_DEADZONE, mergeMovementIntent } from './inputIntent'
+import {
+  advanceMovementVelocity,
+  createInputIntent,
+  INPUT_DEADZONE,
+  mergeMovementIntent,
+} from './inputIntent'
 
 describe('玩家意图', () => {
   it('将相反的方向键归一化为静止', () => {
@@ -36,5 +41,22 @@ describe('玩家意图', () => {
       moveX: 0,
       moveY: 0,
     })
+  })
+
+  it('让移动加速保持响应，并在松开方向后快速减速', () => {
+    const accelerating = advanceMovementVelocity({ x: 0, y: 0 }, { x: 44, y: 0 }, 16)
+    const braking = advanceMovementVelocity({ x: 44, y: 0 }, { x: 0, y: 0 }, 16)
+
+    expect(accelerating.x).toBeGreaterThan(15)
+    expect(accelerating.x).toBeLessThan(44)
+    expect(braking.x).toBeGreaterThan(0)
+    expect(braking.x).toBeLessThan(25)
+  })
+
+  it('在方向反转时逐步穿过零点，避免瞬间转向造成硬切', () => {
+    const reversed = advanceMovementVelocity({ x: 44, y: 0 }, { x: -44, y: 0 }, 16)
+
+    expect(reversed.x).toBeGreaterThan(-44)
+    expect(reversed.x).toBeLessThan(44)
   })
 })

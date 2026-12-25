@@ -17,6 +17,37 @@ export interface MovementKeys {
  */
 export const INPUT_DEADZONE = 0.12
 
+/**
+ * Keeps direction changes responsive while removing the hard stop that can
+ * make a thumb stick or keyboard transition feel abrupt. The runtime applies
+ * this to world-space velocity, so the public input contract remains a
+ * normalized direction intent.
+ */
+export const MOVEMENT_ACCELERATION_RESPONSE_MS = 32
+export const MOVEMENT_DECELERATION_RESPONSE_MS = 24
+
+export interface MovementVelocity {
+  readonly x: number
+  readonly y: number
+}
+
+export function advanceMovementVelocity(
+  current: MovementVelocity,
+  target: MovementVelocity,
+  deltaMs: number,
+): MovementVelocity {
+  const safeDeltaMs = Math.max(0, Number.isFinite(deltaMs) ? deltaMs : 0)
+  const targetMagnitude = Math.hypot(target.x, target.y)
+  const responseMs = targetMagnitude > 0
+    ? MOVEMENT_ACCELERATION_RESPONSE_MS
+    : MOVEMENT_DECELERATION_RESPONSE_MS
+  const blend = 1 - Math.exp(-safeDeltaMs / responseMs)
+  return {
+    x: current.x + (target.x - current.x) * blend,
+    y: current.y + (target.y - current.y) * blend,
+  }
+}
+
 export function createInputIntent(partial: Partial<InputIntent> = {}): InputIntent {
   const moveX = Number.isFinite(partial.moveX) ? partial.moveX! : 0
   const moveY = Number.isFinite(partial.moveY) ? partial.moveY! : 0
