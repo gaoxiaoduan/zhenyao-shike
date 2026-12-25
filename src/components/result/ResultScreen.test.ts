@@ -82,4 +82,14 @@ describe('ResultScreen', () => {
     expect(wrapper.text()).toContain('上一局目标已完成')
     expect(wrapper.text()).toContain('更快镇压妖王')
   })
+
+  it('moves keyboard focus to the result summary when the settlement appears', () => {
+    const wrapper = mount(ResultScreen, { props: { summary, newRecord: false }, attachTo: document.body })
+
+    expect(wrapper.attributes('tabindex')).toBe('-1')
+    expect(wrapper.attributes('aria-labelledby')).toBe('result-title')
+    expect(wrapper.attributes('aria-describedby')).toBe('result-summary')
+    expect(document.activeElement).toBe(wrapper.element)
+    wrapper.unmount()
+  })
 })

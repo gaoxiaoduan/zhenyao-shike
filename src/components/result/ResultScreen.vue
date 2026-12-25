@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import caveBackgroundUrl from '../../assets/game/qingshi-cave-home.png'
 import ReplayTargetCard from '../home/ReplayTargetCard.vue'
 import type { ReplayTarget } from '../../game/domain/replayTarget'
@@ -30,6 +30,8 @@ const emit = defineEmits<{
   openHistory: []
 }>()
 
+const resultScreen = ref<HTMLElement | null>(null)
+
 function formatTime(elapsedMs: number) {
   const totalSeconds = Math.floor(elapsedMs / 1000)
   const minutes = Math.floor(totalSeconds / 60)
@@ -38,24 +40,35 @@ function formatTime(elapsedMs: number) {
 }
 
 const bossPhaseLabel = computed(() => props.summary.bossReachedEnraged ? '狂月已至' : '狂月未至')
+
+onMounted(() => {
+  resultScreen.value?.focus()
+})
 </script>
 
 <template>
   <section
+    ref="resultScreen"
     class="result-screen"
     :class="`result-screen--${props.summary.result}`"
     :style="{ backgroundImage: `url(${caveBackgroundUrl})` }"
+    tabindex="-1"
+    aria-labelledby="result-title"
+    aria-describedby="result-summary"
   >
     <div class="result-screen__shade" />
     <article class="result-card">
       <header class="result-card__header">
         <div>
           <p>{{ props.practiceMode ? '啸月狼王 · 演练结算' : '青石岭 · 历练结算' }}</p>
-          <h1>{{ props.summary.result === 'victory' ? '妖王伏诛' : '此行未竟' }}</h1>
+          <h1 id="result-title">{{ props.summary.result === 'victory' ? '妖王伏诛' : '此行未竟' }}</h1>
           <strong v-if="props.newRecord" class="result-record">新纪录</strong>
-          <span v-if="props.practiceMode">本次演练不计入主线奖励、纪录或妖丹。</span>
-          <span v-else>
-            {{ props.summary.result === 'victory' ? '啸月狼王已伏，山道暂得安宁。' : DAMAGE_SOURCE_LABELS[props.summary.finalDamageSource] }}
+          <span id="result-summary">
+            {{ props.practiceMode
+              ? '本次演练不计入主线奖励、纪录或妖丹。'
+              : props.summary.result === 'victory'
+                ? '啸月狼王已伏，山道暂得安宁。'
+                : DAMAGE_SOURCE_LABELS[props.summary.finalDamageSource] }}
           </span>
           <small v-if="!props.practiceMode" class="result-record-note">
             {{ props.persistenceStatus === 'persisted' ? '本局已写入历练记录' : '本局记录仅保留在当前会话' }}
