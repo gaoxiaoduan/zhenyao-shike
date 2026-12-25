@@ -19,7 +19,7 @@ import { createRunProgress, GROWTH_PHASE_DURATION_MS, type RunProgress } from '.
 import { WOLF_KING_INTRO_DURATION_MS, type WolfKingEncounter } from '../domain/wolfKingRules'
 import { computeBattleViewport } from '../platform/viewportPolicy'
 import type { BattleRuntimeOutput } from '../session/GameSession'
-import { advanceAttackTimer, createBattleRuntimeAdapter, QingShiRidgeScene } from './createBattleSession'
+import { advanceAttackTimer, createBattleRuntimeAdapter, QingShiRidgeScene, recycleActiveItems } from './createBattleSession'
 
 vi.mock('phaser', () => ({
   Scene: class Scene {},
@@ -82,6 +82,18 @@ function createProjectileScene() {
 }
 
 describe('Phaser battle runtime adapter', () => {
+  it('recycles active pooled items without retaining stale active entries', () => {
+    const active = [{ id: 'a' }, { id: 'b' }]
+    const pool = [{ id: 'seed' }]
+    const reset = vi.fn((item: { id: string }) => { item.id = 'recycled' })
+
+    recycleActiveItems(active, pool, reset)
+
+    expect(active).toEqual([])
+    expect(pool).toEqual([{ id: 'seed' }, { id: 'recycled' }, { id: 'recycled' }])
+    expect(reset).toHaveBeenCalledTimes(2)
+  })
+
   it('preserves attack timer remainder after a frame crosses the interval', () => {
     expect(advanceAttackTimer(280, 50, 300)).toEqual({ elapsedMs: 30, shouldAttack: true })
     expect(advanceAttackTimer(120, 50, 300)).toEqual({ elapsedMs: 170, shouldAttack: false })

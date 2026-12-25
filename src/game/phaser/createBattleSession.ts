@@ -291,6 +291,15 @@ interface CombatBurst {
   radius: number
 }
 
+/** Recycles every active item in place while preserving the existing pool order. */
+export function recycleActiveItems<T>(active: T[], pool: T[], reset?: (item: T) => void) {
+  for (const item of active) {
+    reset?.(item)
+    pool.push(item)
+  }
+  active.length = 0
+}
+
 const DETERMINISTIC_ACCEPTANCE_SEED = 20260818
 
 export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentationAdapter {
@@ -778,18 +787,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     if (this.lingquanEvent.phase === 'available' || this.lingquanEvent.phase === 'guiding') {
       this.lingquanEvent = { ...this.lingquanEvent, phase: 'expired', travelRemainingMs: 0 }
     }
-    for (const projectile of this.projectiles) {
-      this.releaseProjectile(projectile)
-    }
-    this.projectiles.length = 0
-    for (const projectile of this.enemyProjectiles) {
-      this.enemyProjectilePool.push(projectile)
-    }
-    this.enemyProjectiles.length = 0
-    for (const effect of this.thunderEffects) {
-      this.thunderEffectPool.push(effect)
-    }
-    this.thunderEffects.length = 0
+    recycleActiveItems(this.projectiles, this.projectilePool, (projectile) => {
+      if (projectile.hitTargets) {
+        projectile.hitTargets.length = 0
+        projectile.hitTargets = undefined
+      }
+    })
+    recycleActiveItems(this.enemyProjectiles, this.enemyProjectilePool)
+    recycleActiveItems(this.thunderEffects, this.thunderEffectPool)
     this.recalledSpiritExperience = 0
     this.spiritClusters.length = 0
     this.updateHudText()
