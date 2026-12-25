@@ -43,6 +43,14 @@ const compactThreatLabel = computed(() => {
   const eliteSuffix = snapshot?.eliteCount ? ' · 精英 ' + snapshot.eliteCount : ''
   return formatElapsedTime(snapshot?.elapsedMs ?? 0) + ' · 妖物 ' + enemyCount + eliteSuffix
 })
+const bossBreachActive = computed(() => (props.snapshot?.boss?.breachRemainingMs ?? 0) > 0)
+const bossPhaseText = computed(() => {
+  if (bossBreachActive.value) {
+    return '破绽开启'
+  }
+  const phase = props.snapshot?.boss?.phase
+  return phase === 'enraged' ? '狂月' : phase === 'arrival' ? '降临' : '决战'
+})
 </script>
 
 <template>
@@ -81,11 +89,11 @@ const compactThreatLabel = computed(() => {
         <div class="battle-hud__bar-labels"><span>生命</span><span>灵蕴</span></div>
       </section>
 
-      <section v-if="snapshot?.boss && snapshot.boss.phase !== 'defeated'" class="battle-hud__boss" :class="{ 'battle-hud__boss--enraged': snapshot.boss.phase === 'enraged' }" aria-label="妖王生命">
+      <section v-if="snapshot?.boss && snapshot.boss.phase !== 'defeated'" class="battle-hud__boss" :class="{ 'battle-hud__boss--enraged': snapshot.boss.phase === 'enraged', 'battle-hud__boss--breach': bossBreachActive }" :aria-label="bossBreachActive ? '妖王生命，破绽开启' : '妖王生命'">
         <div class="battle-hud__boss-heading">
           <strong><span class="battle-hud__boss-mark" aria-hidden="true">月</span>{{ snapshot.boss.name }}</strong>
           <span class="battle-hud__boss-meta">
-            <span class="battle-hud__boss-phase">{{ snapshot.boss.phase === 'enraged' ? '狂月' : snapshot.boss.phase === 'arrival' ? '降临' : '决战' }}</span>
+            <span class="battle-hud__boss-phase" :class="{ 'battle-hud__boss-phase--breach': bossBreachActive }">{{ bossPhaseText }}</span>
             <span class="battle-hud__boss-hp">{{ Math.ceil(snapshot.boss.health) }}/{{ snapshot.boss.maxHealth }}</span>
           </span>
         </div>
@@ -93,7 +101,7 @@ const compactThreatLabel = computed(() => {
           <i :style="{ width: `${Math.max(0, Math.min(100, (snapshot.boss.health / snapshot.boss.maxHealth) * 100))}%` }" />
           <b :style="{ left: `${(snapshot.boss.enragedThreshold / snapshot.boss.maxHealth) * 100}%` }" />
         </div>
-        <small v-if="snapshot.boss.breachRemainingMs" class="battle-hud__boss-breach"><span aria-hidden="true">◆</span>妖王破绽 · {{ (snapshot.boss.breachRemainingMs / 1000).toFixed(1) }} 秒</small>
+        <small v-if="snapshot.boss.breachRemainingMs" class="battle-hud__boss-breach" role="status"><span aria-hidden="true">◆</span>破绽窗口 · {{ (snapshot.boss.breachRemainingMs / 1000).toFixed(1) }} 秒 · 伤害提升</small>
       </section>
     </div>
 
@@ -266,8 +274,11 @@ const compactThreatLabel = computed(() => {
 .battle-hud__boss-hp { color: #e9d5ff; font-family: ui-monospace, monospace; font-size: 0.62rem; }
 .battle-hud__boss-mark { display: grid; width: 1rem; height: 1rem; place-items: center; border: 1px solid rgb(216 180 254 / 0.5); border-radius: 50%; color: #e9d5ff; font-size: 0.58rem; letter-spacing: 0; }
 .battle-hud__boss--enraged { border-color: rgb(248 113 113 / 0.68); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.38), 0 0 1.4rem rgb(239 68 68 / 0.16), inset 0 1px rgb(255 255 255 / 0.05); }
+.battle-hud__boss--breach { border-color: rgb(254 240 138 / 0.9); background: linear-gradient(135deg, rgb(62 39 18 / 0.94), rgb(25 16 15 / 0.9)); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.38), 0 0 1.5rem rgb(250 204 21 / 0.28), inset 0 1px rgb(255 255 255 / 0.08); }
+.battle-hud__boss-phase--breach { color: #fef08a; font-weight: 800; letter-spacing: 0.08em; text-shadow: 0 0 0.65rem rgb(250 204 21 / 0.65); }
 .battle-hud__boss-bar { position: relative; height: 0.6rem; margin-top: 0.35rem; overflow: hidden; background: rgb(0 0 0 / 0.65); }
 .battle-hud__boss-bar i { display: block; height: 100%; background: linear-gradient(90deg, #c084fc, #f87171); transition: width 120ms linear; }
+.battle-hud__boss--breach .battle-hud__boss-bar i { background: linear-gradient(90deg, #fef08a, #fb923c); }
 .battle-hud__boss-bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: #fef08a; box-shadow: 0 0 0.4rem #fef08a; }
 .battle-hud__boss small { display: block; margin-top: 0.3rem; color: #fef08a; font-size: 0.6rem; }
 .battle-hud__boss-breach { text-shadow: 0 0 0.65rem rgb(254 240 138 / 0.45); }

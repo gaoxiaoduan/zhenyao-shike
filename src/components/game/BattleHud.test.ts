@@ -134,3 +134,36 @@ describe('BattleHud compact spell feedback', () => {
     expect(event.text()).toContain('战斗中')
   })
 })
+
+describe('BattleHud boss breach feedback', () => {
+  it('elevates the boss panel while the breach window is open', () => {
+    const wrapper = mount(BattleHud, {
+      props: {
+        snapshot: {
+          ...createSnapshot(100),
+          boss: { name: '啸月狼王', phase: 'combat', health: 12_000, maxHealth: 30_000, enragedThreshold: 16_500, breachRemainingMs: 1_200 },
+        },
+        keyBindings: DEFAULT_GAME_SETTINGS.keyBindings,
+      },
+    })
+
+    const boss = wrapper.get('.battle-hud__boss')
+    expect(boss.classes()).toContain('battle-hud__boss--breach')
+    expect(boss.attributes('aria-label')).toBe('妖王生命，破绽开启')
+    expect(boss.get('.battle-hud__boss-phase').text()).toBe('破绽开启')
+    expect(boss.get('[role="status"]').text()).toContain('伤害提升')
+  })
+
+  it('returns to the phase label after the breach expires', async () => {
+    const snapshot = {
+      ...createSnapshot(100),
+      boss: { name: '啸月狼王', phase: 'enraged' as const, health: 12_000, maxHealth: 30_000, enragedThreshold: 16_500, breachRemainingMs: 800 },
+    }
+    const wrapper = mount(BattleHud, { props: { snapshot, keyBindings: DEFAULT_GAME_SETTINGS.keyBindings } })
+    await wrapper.setProps({ snapshot: { ...snapshot, boss: { ...snapshot.boss, breachRemainingMs: 0 } } })
+    const boss = wrapper.get('.battle-hud__boss')
+    expect(boss.classes()).not.toContain('battle-hud__boss--breach')
+    expect(boss.get('.battle-hud__boss-phase').text()).toBe('狂月')
+    expect(boss.find('[role="status"]').exists()).toBe(false)
+  })
+})
