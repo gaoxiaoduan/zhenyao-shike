@@ -1641,7 +1641,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       projectile.remainingMs -= stepMs
 
       if (projectile.aoeRadius && projectile.aoeRadius > 0) {
-        const hitEnemy = this.enemySpatialGrid.queryCircle(projectile.x, projectile.y, 12).length > 0
+        const hitEnemy = this.enemySpatialGrid.findCircleHit(projectile.x, projectile.y, 12) !== undefined
         const boss = this.getActiveBossTarget()
         const hitBoss = boss ? this.isWithinTarget(boss, projectile.x, projectile.y, 12) : false
         const lair = this.getActiveDemonLairTarget()
@@ -1678,7 +1678,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   }
 
   private hitDirectProjectileTarget({ x, y, damage, hitTargets }: Projectile): boolean {
-    const enemy = this.enemySpatialGrid.queryCircle(x, y, 8).find((candidate) => !hitTargets?.includes(candidate))
+    const enemy = this.enemySpatialGrid.findCircleHit(x, y, 8, (candidate) => !hitTargets?.includes(candidate))
     if (enemy) {
       hitTargets?.push(enemy)
       this.damageEnemy(enemy, damage, x, y)
@@ -2201,6 +2201,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
       enemyProjectiles: this.enemyProjectiles.map((projectile) => ({
         x: projectile.x,
         y: projectile.y,
+        velocityX: projectile.velocityX,
+        velocityY: projectile.velocityY,
         radius: projectile.radius,
       })),
       spell: {

@@ -682,6 +682,9 @@ export interface CombatPresentationFrame {
 export interface PositionedEnemyProjectilePresentation {
   readonly x: number
   readonly y: number
+  /** World velocity keeps ranged threats readable before they reach the player. */
+  readonly velocityX: number
+  readonly velocityY: number
   readonly radius: number
 }
 

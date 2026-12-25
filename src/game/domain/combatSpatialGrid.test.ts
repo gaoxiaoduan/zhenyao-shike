@@ -24,6 +24,19 @@ describe('CombatSpatialGrid', () => {
     expect(ids(grid.queryCircle(0, 0, 100))).toEqual(['edge', 'first', 'second'])
   })
 
+  it('finds the first matching hit without changing spawn order or allocating a list', () => {
+    const grid = new CombatSpatialGrid<Point>(64)
+    const first = { id: 'first', x: 63, y: 20, radius: 20 }
+    const second = { id: 'second', x: 87, y: 20, radius: 8 }
+    grid.rebuild([first, second])
+
+    expect(grid.findCircleHit(95, 20, 8)).toBe(second)
+    first.x += 4
+    grid.relocate(first)
+    expect(grid.findCircleHit(95, 20, 8)).toBe(first)
+    expect(grid.findCircleHit(95, 20, 8, (point) => point.id === 'second')).toBe(second)
+  })
+
   it('finds objects across cell boundaries and at negative coordinates', () => {
     const grid = new CombatSpatialGrid<Point>(10)
     const negative = { id: 'negative', x: -10.1, y: -10.1, radius: 0 }

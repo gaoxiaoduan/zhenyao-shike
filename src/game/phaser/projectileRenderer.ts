@@ -40,7 +40,21 @@ export function renderEnemyProjectiles(
   projectiles: readonly PositionedEnemyProjectilePresentation[],
 ) {
   for (const projectile of projectiles) {
-    graphics.fillStyle(0xc084fc, 0.7).fillCircle(projectile.x, projectile.y, projectile.radius)
+    const velocityLength = Math.hypot(projectile.velocityX, projectile.velocityY) || 1
+    const directionX = projectile.velocityX / velocityLength
+    const directionY = projectile.velocityY / velocityLength
+    const trailLength = Math.max(18, Math.min(42, velocityLength * 0.18))
+    const tailX = projectile.x - directionX * trailLength
+    const tailY = projectile.y - directionY * trailLength
+
+    graphics.lineStyle(4, 0x8b5cf6, 0.22).lineBetween(tailX, tailY, projectile.x, projectile.y)
+    graphics.lineStyle(2, 0xe9d5ff, 0.76).lineBetween(tailX, tailY, projectile.x, projectile.y)
+    graphics.fillStyle(0xc084fc, 0.82).fillCircle(projectile.x, projectile.y, projectile.radius)
+    graphics.fillStyle(0xf5d0fe, 0.94).fillCircle(
+      projectile.x - directionX * projectile.radius * 0.28,
+      projectile.y - directionY * projectile.radius * 0.28,
+      Math.max(2, projectile.radius * 0.42),
+    )
     graphics.lineStyle(2, 0xf5d0fe, 0.9).strokeCircle(projectile.x, projectile.y, projectile.radius + 2)
   }
 }

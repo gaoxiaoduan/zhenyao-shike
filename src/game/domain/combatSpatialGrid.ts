@@ -85,6 +85,52 @@ export class CombatSpatialGrid<T extends CombatCircle> {
     return hits
   }
 
+  /**
+   * Return the first matching target without allocating a result array.
+   *
+   * Projectile frames frequently need to know whether a collision exists,
+   * while only the blast path needs the complete hit list. Keep the same
+   * spawn order as queryCircle by retaining the lowest entry order.
+   */
+  findCircleHit(
+    x: number,
+    y: number,
+    radius: number,
+    predicate?: (item: T) => boolean,
+  ): T | undefined {
+    if (!this.entries.size || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius < 0) {
+      return undefined
+    }
+
+    const reach = radius + this.maxRadius
+    const minCellX = Math.floor((x - reach) / this.cellSize)
+    const maxCellX = Math.floor((x + reach) / this.cellSize)
+    const minCellY = Math.floor((y - reach) / this.cellSize)
+    const maxCellY = Math.floor((y + reach) / this.cellSize)
+    let firstMatch: T | undefined
+    let firstOrder = Infinity
+
+    for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
+      for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
+        const cell = this.cells.get(`${cellX}:${cellY}`)
+        if (!cell) continue
+        for (const item of cell) {
+          const entry = this.entries.get(item)
+          if (!entry || entry.order >= firstOrder || predicate && !predicate(item)) continue
+          const dx = item.x - x
+          const dy = item.y - y
+          const hitRadius = radius + item.radius
+          if (dx * dx + dy * dy <= hitRadius * hitRadius) {
+            firstMatch = item
+            firstOrder = entry.order
+          }
+        }
+      }
+    }
+
+    return firstMatch
+  }
+
   private cellFor(item: T): T[] {
     const key = `${Math.floor(item.x / this.cellSize)}:${Math.floor(item.y / this.cellSize)}`
     let cell = this.cells.get(key)

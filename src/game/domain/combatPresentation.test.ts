@@ -299,7 +299,7 @@ describe('semantic combat presentation', () => {
         pulseRemainingMs: 80,
         pulseDurationMs: 320,
       }],
-      enemyProjectiles: [{ x: 220, y: 120, radius: 8 }],
+      enemyProjectiles: [{ x: 220, y: 120, velocityX: -92, velocityY: 0, radius: 8 }],
       spell: {
         shieldRemainingMs: 1_200,
         castVisualRemainingMs: 0,
@@ -402,7 +402,7 @@ describe('semantic combat presentation', () => {
         remainingMs: 100,
         durationMs: 250,
       }],
-      enemyProjectiles: [{ x: 220, y: 120, radius: 8 }],
+      enemyProjectiles: [{ x: 220, y: 120, velocityX: -92, velocityY: 0, radius: 8 }],
       spell: {
         shieldRemainingMs: 1_200,
         castVisualRemainingMs: 0,
