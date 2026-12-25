@@ -52,6 +52,10 @@ function updateMovement(event: PointerEvent) {
 }
 
 function beginMovement(event: PointerEvent) {
+  if (activePointerId.value !== null) {
+    return
+  }
+
   const zone = event.currentTarget as HTMLElement
   const bounds = zone.getBoundingClientRect()
   activePointerId.value = event.pointerId
@@ -84,6 +88,7 @@ function castSpell() {
       @pointerdown="beginMovement"
       @pointermove="updateMovement"
       @pointerup="endMovement"
+      @lostpointercapture="endMovement"
     >
       <div
         v-if="joystickCenter"
