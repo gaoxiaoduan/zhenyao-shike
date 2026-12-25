@@ -452,12 +452,12 @@ export interface SpellPresentation {
 export function resolveSpellPresentation(input: SpellPresentationInput): SpellPresentation {
   let phase: SpellVisualPhase = 'inactive'
   let progress = 0
-  if (input.shieldRemainingMs > 0) {
+  if (input.blockVisualRemainingMs > 0) {
+    phase = 'block'
+    progress = 1 - input.blockVisualRemainingMs / SPELL_BLOCK_VISUAL_MS
+  } else if (input.shieldRemainingMs > 0) {
     phase = 'sustain'
-    if (input.blockVisualRemainingMs > 0) {
-      phase = 'block'
-      progress = 1 - input.blockVisualRemainingMs / SPELL_BLOCK_VISUAL_MS
-    } else if (input.castVisualRemainingMs > 0) {
+    if (input.castVisualRemainingMs > 0) {
       phase = 'cast'
       progress = 1 - input.castVisualRemainingMs / SPELL_CAST_VISUAL_MS
     }

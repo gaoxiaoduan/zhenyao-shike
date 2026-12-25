@@ -1877,6 +1877,8 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
   private castProtectiveSpell() {
     if (this.spellCooldownMs > 0) {
+      this.spellBlockVisualRemainingMs = SPELL_BLOCK_VISUAL_MS
+      this.spellCastOrigin = { x: this.player.x, y: this.player.y }
       this.emitAudio('spell-blocked')
       return
     }

@@ -161,10 +161,18 @@ describe('Phaser battle runtime adapter', () => {
     })
     scene.castSpell()
 
+    const state = scene as unknown as {
+      spellBlockVisualRemainingMs: number
+      spellCastOrigin: { x: number; y: number }
+      player: { x: number; y: number }
+    }
+
     expect(outputs).toContainEqual({
       type: 'effect',
       effect: { type: 'audio', intent: { type: 'effect', cue: 'spell-blocked' } },
     })
+    expect(state.spellBlockVisualRemainingMs).toBe(240)
+    expect(state.spellCastOrigin).toEqual({ x: state.player.x, y: state.player.y })
   })
 
   it('uses a stronger camera shake for real boss damage and skips it for reduced motion', () => {

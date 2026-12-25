@@ -490,6 +490,15 @@ describe('semantic combat presentation', () => {
       elapsedMs: 200,
       reducedMotion: false,
     })
+    const blockedCooldown = resolveSpellPresentation({
+      shieldRemainingMs: 0,
+      castVisualRemainingMs: 0,
+      blockVisualRemainingMs: 120,
+      releaseVisualRemainingMs: 0,
+      castOrigin: { x: 10, y: 20 },
+      elapsedMs: 200,
+      reducedMotion: false,
+    })
 
     expect(castPrep.pose).toBe('cast')
     expect(castPrep.animationStep).toBe(0)
@@ -503,6 +512,8 @@ describe('semantic combat presentation', () => {
     expect(block.progress).toBeCloseTo(0.5)
     expect(release.phase).toBe('release')
     expect(release.progress).toBeCloseTo(0.5)
+    expect(blockedCooldown.phase).toBe('block')
+    expect(blockedCooldown.progress).toBeCloseTo(0.5)
   })
 
   it('gives a hit feedback a sharp impact phase and a readable release', () => {
