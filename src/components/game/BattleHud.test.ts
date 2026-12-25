@@ -53,3 +53,24 @@ describe('BattleHud critical health feedback', () => {
     expect(vitals.attributes('aria-label')).toBe('主角状态')
   })
 })
+
+describe('BattleHud compact spell feedback', () => {
+  it('keeps the spell status visible when information wings are hidden', async () => {
+    const snapshot = createSnapshot(100)
+    const wrapper = mount(BattleHud, {
+      props: {
+        snapshot: { ...snapshot, spellCooldownMs: 2_100 },
+        keyBindings: DEFAULT_GAME_SETTINGS.keyBindings,
+        compact: true,
+      },
+    })
+
+    const spell = wrapper.get('[aria-label="术法状态"]')
+    expect(spell.text()).toContain('玄光护身诀')
+    expect(spell.text()).toContain('冷却中')
+    expect(spell.get('[aria-label="术法快捷键"]').text()).toBe('Space')
+
+    await wrapper.setProps({ snapshot: { ...snapshot, spellCooldownMs: 0 } })
+    expect(spell.text()).toContain('可施放')
+  })
+})

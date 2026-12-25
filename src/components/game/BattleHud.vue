@@ -17,6 +17,8 @@ const spellCooldownRatio = computed(() => {
   const remaining = props.snapshot?.spellCooldownMs ?? 0
   return Math.max(0, Math.min(1, remaining / 10_000))
 })
+const spellReady = computed(() => (props.snapshot?.spellCooldownMs ?? 0) <= 0)
+const spellStatusText = computed(() => spellReady.value ? '可施放' : '冷却中')
 const healthRatio = computed(() => {
   const maxHealth = Math.max(1, props.snapshot?.maxHealth ?? 100)
   return Math.max(0, Math.min(1, (props.snapshot?.health ?? maxHealth) / maxHealth))
@@ -125,6 +127,19 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
         <kbd aria-label="术法快捷键">{{ spellKey }}</kbd>
       </div>
       <div v-if="snapshot?.hitProtectionRemainingMs" class="battle-hud__protection">受击保护 · {{ (snapshot.hitProtectionRemainingMs / 1000).toFixed(1) }} 秒</div>
+    </aside>
+
+    <aside v-if="props.compact" class="battle-hud__compact-spell" aria-label="术法状态">
+      <div class="battle-hud__compact-spell-icon" :class="{ 'battle-hud__spell-icon--ready': spellReady }" :style="{ '--spell-cooldown': spellCooldownRatio * 100 + '%', '--shield-progress': shieldRatio * 100 + '%' }">
+        <ArtifactIcon id="protective-spell" label="玄光护身诀" />
+        <span v-if="snapshot?.spellCooldownMs" class="battle-hud__spell-mask" aria-hidden="true" />
+        <span v-if="snapshot?.spellShieldRemainingMs" class="battle-hud__shield-ring" aria-hidden="true" />
+      </div>
+      <span class="battle-hud__compact-spell-copy">
+        <strong>玄光护身诀</strong>
+        <small :class="{ 'battle-hud__spell-status--ready': spellReady }">{{ snapshot?.spellShieldRemainingMs ? '护盾 ' + (Math.ceil(snapshot.spellShieldRemainingMs / 100) / 10) + 's' : spellStatusText }}</small>
+      </span>
+      <kbd aria-label="术法快捷键">{{ spellKey }}</kbd>
     </aside>
 
     <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan', 'battle-hud__event--travel': snapshot.battlefieldEvent.phase === 'travel' }" aria-label="战场事件" aria-live="polite">
@@ -356,6 +371,38 @@ const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.bat
 .battle-hud--compact .battle-hud__vitals,
 .battle-hud--compact .battle-hud__boss { padding: 0.42rem 0.55rem; }
 .battle-hud--compact .battle-hud__event { bottom: max(0.6rem, env(safe-area-inset-bottom)); width: min(22rem, calc(100% - 1.2rem)); }
+
+.battle-hud__compact-spell {
+  position: absolute;
+  top: max(0.6rem, env(safe-area-inset-top));
+  right: max(0.6rem, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: min(12rem, calc(100% - 17rem));
+  min-width: 9.5rem;
+  border: 1px solid rgb(125 211 252 / 0.32);
+  border-radius: 0.35rem;
+  background: linear-gradient(135deg, rgb(9 29 38 / 0.9), rgb(8 16 13 / 0.88));
+  padding: 0.38rem 0.45rem;
+  color: #e0f2fe;
+  box-shadow: var(--ui-shadow), inset 0 1px rgb(255 255 255 / 0.06);
+  backdrop-filter: blur(10px);
+}
+
+.battle-hud__compact-spell-icon { position: relative; display: grid; place-items: center; flex: 0 0 1.85rem; width: 1.85rem; height: 1.85rem; border-radius: 0.32rem; }
+.battle-hud__compact-spell-icon :deep(.artifact-icon) { width: 1.85rem; height: 1.85rem; }
+.battle-hud__compact-spell-copy { min-width: 0; }
+.battle-hud__compact-spell-copy strong,
+.battle-hud__compact-spell-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.battle-hud__compact-spell-copy strong { font-size: 0.62rem; }
+.battle-hud__compact-spell-copy small { color: rgb(224 242 254 / 0.7); font-size: 0.55rem; }
+.battle-hud__compact-spell kbd { margin-left: auto; border: 1px solid rgb(125 211 252 / 0.35); border-bottom-width: 2px; border-radius: 0.25rem; background: rgb(14 116 144 / 0.18); padding: 0.14rem 0.25rem; color: #bae6fd; font-size: 0.5rem; }
+
+@media (max-width: 28rem) {
+  .battle-hud__compact-spell { width: auto; min-width: 0; }
+  .battle-hud__compact-spell-copy { display: none; }
+}
 
 .battle-hud__artifact strong,
 .battle-hud__artifact small,
