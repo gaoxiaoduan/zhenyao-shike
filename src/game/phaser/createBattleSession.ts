@@ -2017,7 +2017,10 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     enemy.hitFlashMs = this.reducedMotion ? 0 : 80
     this.spawnCombatBurst('hit', enemy.x, enemy.y, enemy.color, 120, enemy.radius + 8)
     this.spawnCombatNumber(enemy.x, enemy.y - enemy.radius * 0.7, appliedDamage, defeated, enemy.vulnerableMultiplier > 1, defeated ? this.killStreak : 0)
-    if (this.hitAudioCooldownMs === 0) {
+    // A kill already emits the stronger defeated cue (and, when applicable,
+    // the kill-streak cue). Skip the ordinary hit layer so one impact does
+    // not stack three competing sounds in the same frame.
+    if (!defeated && this.hitAudioCooldownMs === 0) {
       this.emitAudio('ordinary-hit')
       this.hitAudioCooldownMs = 70
     }
