@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import ArtifactIcon from './game/ArtifactIcon.vue'
 import type { BattleHudSnapshot } from '../game/session/GameSession'
 
@@ -25,6 +25,9 @@ const emit = defineEmits<{
 const joystickCenter = shallowRef<JoystickCenter | null>(null)
 const thumbOffset = shallowRef({ x: 0, y: 0 })
 const activePointerId = shallowRef<number | null>(null)
+const spellCooldownRemainingMs = computed(() => Math.max(0, props.snapshot?.spellCooldownMs ?? 0))
+const spellReady = computed(() => spellCooldownRemainingMs.value === 0)
+const spellAriaLabel = computed(() => spellReady.value ? '玄光护身诀，可施放' : '玄光护身诀，冷却中')
 
 function resetMovement() {
   activePointerId.value = null
@@ -104,6 +107,8 @@ function castSpell() {
     <button
       class="battle-touch-controls__spell pointer-events-auto absolute bottom-6 right-6 grid h-[5.5rem] w-[5.5rem] place-items-center rounded-full border border-sky-100/75 bg-sky-300/18 text-xs font-bold tracking-[0.16em] text-sky-50 shadow-[0_0_28px_rgba(125,211,252,.22)] touch-none active:scale-95"
       type="button"
+      :aria-label="spellAriaLabel"
+      :disabled="!spellReady"
       @pointerdown.prevent="castSpell"
     >
       <div
@@ -136,6 +141,11 @@ function castSpell() {
   bottom: 0.55rem;
   font-size: 0.6rem;
   letter-spacing: 0.18em;
+}
+
+.battle-touch-controls__spell:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
 }
 
 .battle-touch-controls__spell-icon {

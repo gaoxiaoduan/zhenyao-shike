@@ -84,4 +84,19 @@ describe('BattleTouchControls input adapter', () => {
     ])
     expect(wrapper.emitted('end')).toEqual([[]])
   })
+
+  it('exposes spell readiness and disables touch casting during cooldown', async () => {
+    const wrapper = mount(BattleTouchControls, {
+      props: { snapshot: { spellCooldownMs: 2_100 } as never },
+    })
+    const spell = wrapper.get('.battle-touch-controls__spell')
+
+    expect(spell.attributes('aria-label')).toBe('玄光护身诀，冷却中')
+    expect(spell.attributes('disabled')).toBeDefined()
+
+    await wrapper.setProps({ snapshot: { spellCooldownMs: 0 } as never })
+
+    expect(wrapper.get('.battle-touch-controls__spell').attributes('aria-label')).toBe('玄光护身诀，可施放')
+    expect(wrapper.get('.battle-touch-controls__spell').attributes('disabled')).toBeUndefined()
+  })
 })
