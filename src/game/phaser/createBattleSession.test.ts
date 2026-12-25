@@ -127,6 +127,28 @@ describe('Phaser battle runtime adapter', () => {
     expect(game.destroy).toHaveBeenCalledWith(true)
   })
 
+  it('gives immediate feedback when a spell cast is blocked by cooldown', () => {
+    const outputs: BattleRuntimeOutput[] = []
+    const scene = new QingShiRidgeScene(
+      (output) => outputs.push(output),
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7301,
+      1,
+    )
+
+    Object.assign(scene as unknown as { build: { decision: null }; spellCooldownMs: number }, {
+      build: { decision: null },
+      spellCooldownMs: 1_000,
+    })
+    scene.castSpell()
+
+    expect(outputs).toContainEqual({
+      type: 'effect',
+      effect: { type: 'audio', intent: { type: 'effect', cue: 'spell-blocked' } },
+    })
+  })
+
   it('keeps the same camera coverage when mobile render quality changes', () => {
     const phone = { width: 843, height: 389, desktop: false, devicePixelRatio: 3 }
     const autoViewport = computeBattleViewport({ ...phone, quality: 'auto' })
