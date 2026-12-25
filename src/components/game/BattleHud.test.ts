@@ -91,4 +91,46 @@ describe('BattleHud compact spell feedback', () => {
     await wrapper.setProps({ snapshot: { ...snapshot, boss: { name: '啸月狼王', phase: 'enraged', health: 50, maxHealth: 100, enragedThreshold: 40, breachRemainingMs: 0 } } })
     expect(meta.text()).toContain('狂月决战')
   })
+
+  it('raises the visual urgency of a battlefield event in its final ten seconds', async () => {
+    const snapshot = createSnapshot(100)
+    const wrapper = mount(BattleHud, {
+      props: {
+        snapshot: {
+          ...snapshot,
+          battlefieldEvent: {
+            kind: 'demon-lair',
+            phase: 'battle',
+            name: '妖巢暴动',
+            objective: '镇压妖巢',
+            remainingMs: 10_000,
+            progress: 0.8,
+            reward: '妖丹',
+          },
+        },
+        keyBindings: DEFAULT_GAME_SETTINGS.keyBindings,
+      },
+    })
+
+    const event = wrapper.get('[aria-label="战场事件"]')
+    expect(event.classes()).toContain('battle-hud__event--urgent')
+    expect(event.text()).toContain('紧迫 · 战斗中')
+
+    await wrapper.setProps({
+      snapshot: {
+        ...snapshot,
+        battlefieldEvent: {
+          kind: 'demon-lair',
+          phase: 'battle',
+          name: '妖巢暴动',
+          objective: '镇压妖巢',
+          remainingMs: 10_001,
+          progress: 0.8,
+          reward: '妖丹',
+        },
+      },
+    })
+    expect(event.classes()).not.toContain('battle-hud__event--urgent')
+    expect(event.text()).toContain('战斗中')
+  })
 })

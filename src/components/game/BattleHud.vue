@@ -26,6 +26,10 @@ const healthRatio = computed(() => {
 const healthIsCritical = computed(() => healthRatio.value <= 0.3)
 const shieldRatio = computed(() => Math.max(0, Math.min(1, (props.snapshot?.spellShieldRemainingMs ?? 0) / 1_500)))
 const eventProgress = computed(() => Math.max(0, Math.min(1, props.snapshot?.battlefieldEvent?.progress ?? 0)))
+const battlefieldEventUrgent = computed(() => {
+  const remainingMs = props.snapshot?.battlefieldEvent?.remainingMs
+  return remainingMs !== undefined && remainingMs > 0 && remainingMs <= 10_000
+})
 const compactPhaseLabel = computed(() => {
   const boss = props.snapshot?.boss
   if (boss && boss.phase !== 'defeated') {
@@ -160,8 +164,8 @@ const compactThreatLabel = computed(() => {
       <span>{{ compactThreatLabel }}</span>
     </aside>
 
-    <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan', 'battle-hud__event--travel': snapshot.battlefieldEvent.phase === 'travel' }" aria-label="战场事件" aria-live="polite">
-      <div class="battle-hud__event-heading"><strong>{{ snapshot.battlefieldEvent.name }}</strong><span>{{ snapshot.battlefieldEvent.phase === 'travel' ? '前往' : snapshot.battlefieldEvent.phase === 'guiding' ? '引导中' : '战斗中' }}</span></div>
+    <aside v-if="snapshot?.battlefieldEvent" class="battle-hud__event" :class="{ 'battle-hud__event--fountain': snapshot.battlefieldEvent.kind === 'lingquan', 'battle-hud__event--travel': snapshot.battlefieldEvent.phase === 'travel', 'battle-hud__event--urgent': battlefieldEventUrgent }" aria-label="战场事件" aria-live="polite">
+      <div class="battle-hud__event-heading"><strong>{{ snapshot.battlefieldEvent.name }}</strong><span>{{ battlefieldEventUrgent ? '紧迫 · ' : '' }}{{ snapshot.battlefieldEvent.phase === 'travel' ? '前往' : snapshot.battlefieldEvent.phase === 'guiding' ? '引导中' : '战斗中' }}</span></div>
       <p>{{ snapshot.battlefieldEvent.objective }}</p>
       <div class="battle-hud__event-bar"><i :style="{ width: `${eventProgress * 100}%` }" /></div>
       <small>{{ Math.ceil(snapshot.battlefieldEvent.remainingMs / 1000) }} 秒 · {{ snapshot.battlefieldEvent.reward }}</small>
@@ -369,8 +373,10 @@ const compactThreatLabel = computed(() => {
 }
 .battle-hud__event--travel { border-style: dashed; }
 .battle-hud__event--fountain { border-color: rgb(103 232 249 / 0.35); background: rgb(7 30 34 / 0.9); color: #cffafe; }
+.battle-hud__event--urgent { border-color: rgb(251 146 60 / 0.8); background: linear-gradient(135deg, rgb(67 29 18 / 0.95), rgb(30 14 12 / 0.94)); box-shadow: 0 1rem 3rem rgb(0 0 0 / 0.36), 0 0 1.4rem rgb(249 115 22 / 0.22), inset 0 1px rgb(255 255 255 / 0.06); }
 .battle-hud__event-heading { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem; }
 .battle-hud__event-heading span { color: #fda4af; font-size: 0.6rem; }
+.battle-hud__event--urgent .battle-hud__event-heading span { color: #fed7aa; font-weight: 800; letter-spacing: 0.06em; }
 .battle-hud__event--fountain .battle-hud__event-heading span { color: #67e8f9; }
 .battle-hud__event p { margin: 0.25rem 0 0.4rem; font-size: 0.62rem; opacity: 0.8; }
 .battle-hud__event-bar { height: 0.28rem; overflow: hidden; background: rgb(0 0 0 / 0.5); }
