@@ -55,6 +55,20 @@ export function renderEnemyProjectiles(
       projectile.y - directionY * projectile.radius * 0.28,
       Math.max(2, projectile.radius * 0.42),
     )
+    const normalX = -directionY
+    const normalY = directionX
+    const tipX = projectile.x + directionX * (projectile.radius + 4)
+    const tipY = projectile.y + directionY * (projectile.radius + 4)
+    const baseX = projectile.x + directionX
+    const baseY = projectile.y + directionY
+    graphics.fillStyle(0xf5d0fe, 0.86).fillTriangle(
+      tipX,
+      tipY,
+      baseX + normalX * projectile.radius * 0.72,
+      baseY + normalY * projectile.radius * 0.72,
+      baseX - normalX * projectile.radius * 0.72,
+      baseY - normalY * projectile.radius * 0.72,
+    )
     graphics.lineStyle(2, 0xf5d0fe, 0.9).strokeCircle(projectile.x, projectile.y, projectile.radius + 2)
   }
 }

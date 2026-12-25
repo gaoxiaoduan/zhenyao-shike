@@ -11,7 +11,7 @@ function createRecordingGraphics() {
     strokeCircle(x: number, y: number, radius: number) { calls.push(`strokeCircle:${x}:${y}:${radius}`); return this },
     fillRect() { return this },
     strokeRect() { return this },
-    fillTriangle() { return this },
+    fillTriangle(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) { calls.push(`fillTriangle:${x1}:${y1}:${x2}:${y2}:${x3}:${y3}`); return this },
     lineBetween(x1: number, y1: number, x2: number, y2: number) { calls.push(`lineBetween:${x1}:${y1}:${x2}:${y2}`); return this },
   } satisfies ProjectileGraphics & { calls: string[] }
   return graphics
@@ -32,6 +32,7 @@ describe('enemy projectile renderer', () => {
     expect(graphics.calls).toContain('lineBetween:118:80:100:80')
     expect(graphics.calls).toContain('fillCircle:100:80:8')
     expect(graphics.calls).toContain('fillCircle:102.24:80:3.36')
+    expect(graphics.calls.filter((call) => call.startsWith('fillTriangle:')).length).toBe(1)
     expect(graphics.calls).toContain('strokeCircle:100:80:10')
   })
 
