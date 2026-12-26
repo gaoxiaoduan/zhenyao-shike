@@ -16,7 +16,7 @@ describe('BattleRadar threat summary', () => {
       },
     })
 
-    expect(wrapper.attributes('aria-label')).toBe('战场雷达，妖气 5 · 妖王')
+    expect(wrapper.attributes('aria-label')).toBe('战场雷达，妖气 5 · 妖王，妖王威胁')
     expect(wrapper.get('.battle-radar__heading span').text()).toBe('妖气 5 · 妖王')
     expect(wrapper.findAll('.battle-radar__legend-dot')).toHaveLength(3)
   })
@@ -24,7 +24,7 @@ describe('BattleRadar threat summary', () => {
   it('keeps an empty radar understandable without threat markers', () => {
     const wrapper = mount(BattleRadar, { props: { markers: [] } })
 
-    expect(wrapper.attributes('aria-label')).toBe('战场雷达，暂无妖气')
+    expect(wrapper.attributes('aria-label')).toBe('战场雷达，暂无妖气，安全')
     expect(wrapper.get('.battle-radar__heading span').text()).toBe('暂无妖气')
   })
 
@@ -37,7 +37,20 @@ describe('BattleRadar threat summary', () => {
     })
 
     expect(wrapper.classes()).toContain('battle-radar--compact')
-    expect(wrapper.attributes('aria-label')).toBe('战场雷达，妖气 2')
+    expect(wrapper.attributes('aria-label')).toBe('战场雷达，妖气 2，有妖气')
     expect(wrapper.find('.battle-radar__legend').exists()).toBe(true)
+  })
+
+  it('surfaces escalating threat levels as visual state hooks', async () => {
+    const wrapper = mount(BattleRadar, {
+      props: { markers: [{ id: 'enemy-0', kind: 'enemy', x: 0.5, y: 0.5, strength: 10 }] },
+    })
+
+    expect(wrapper.attributes('data-threat-level')).toBe('high')
+    expect(wrapper.classes()).toContain('battle-radar--high')
+
+    await wrapper.setProps({ markers: [{ id: 'elite-0', kind: 'elite', x: 0.5, y: 0.5 }] })
+    expect(wrapper.attributes('data-threat-level')).toBe('elite')
+    expect(wrapper.classes()).toContain('battle-radar--elite')
   })
 })

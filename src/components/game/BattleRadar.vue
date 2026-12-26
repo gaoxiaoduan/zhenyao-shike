@@ -7,7 +7,7 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
-const radarSummary = computed(() => {
+const radarCounts = computed(() => {
   let enemyCount = 0
   let eliteCount = 0
   let bossCount = 0
@@ -22,6 +22,11 @@ const radarSummary = computed(() => {
     }
   }
 
+  return { enemyCount, eliteCount, bossCount }
+})
+
+const radarSummary = computed(() => {
+  const { enemyCount, eliteCount, bossCount } = radarCounts.value
   const threats = enemyCount + eliteCount
   if (bossCount > 0) {
     return threats > 0 ? `妖气 ${threats} · 妖王` : '妖王出现'
@@ -29,7 +34,24 @@ const radarSummary = computed(() => {
   return threats > 0 ? `妖气 ${threats}` : '暂无妖气'
 })
 
-const radarAriaLabel = computed(() => `战场雷达，${radarSummary.value}`)
+const radarThreatLevel = computed(() => {
+  const { enemyCount, eliteCount, bossCount } = radarCounts.value
+  if (bossCount > 0) return 'boss'
+  if (eliteCount > 0) return 'elite'
+  if (enemyCount >= 10) return 'high'
+  if (enemyCount > 0) return 'active'
+  return 'clear'
+})
+
+const radarThreatLabel = computed(() => ({
+  clear: '安全',
+  active: '有妖气',
+  high: '妖潮',
+  elite: '精英威胁',
+  boss: '妖王威胁',
+})[radarThreatLevel.value])
+
+const radarAriaLabel = computed(() => `战场雷达，${radarSummary.value}，${radarThreatLabel.value}`)
 
 function markerStyle(marker: BattleRadarMarker) {
   const position = { left: `${marker.x * 100}%`, top: `${marker.y * 100}%` }
@@ -49,12 +71,13 @@ function markerStyle(marker: BattleRadarMarker) {
 </script>
 
 <template>
-  <aside class="battle-radar" :class="{ 'battle-radar--compact': props.compact }" :aria-label="radarAriaLabel">
+  <aside class="battle-radar" :class="[`battle-radar--${radarThreatLevel}`, { 'battle-radar--compact': props.compact }]" :data-threat-level="radarThreatLevel" :aria-label="radarAriaLabel">
     <header class="battle-radar__heading">
       <h2>战场雷达</h2>
       <span aria-hidden="true">{{ radarSummary }}</span>
     </header>
     <div class="battle-radar__map" aria-hidden="true">
+      <span class="battle-radar__sweep" />
       <div class="battle-radar__plots">
         <span
           v-for="marker in markers"
@@ -81,6 +104,26 @@ function markerStyle(marker: BattleRadarMarker) {
   border-radius: 0.35rem;
   background: rgb(6 15 11 / 0.9);
   box-shadow: 0 0.7rem 1.4rem rgb(0 0 0 / 0.22);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.battle-radar--active {
+  border-color: rgb(248 113 113 / 0.48);
+}
+
+.battle-radar--high {
+  border-color: rgb(251 146 60 / 0.74);
+  box-shadow: 0 0.7rem 1.4rem rgb(0 0 0 / 0.22), 0 0 1rem rgb(249 115 22 / 0.14);
+}
+
+.battle-radar--elite {
+  border-color: rgb(250 204 21 / 0.82);
+  box-shadow: 0 0.7rem 1.4rem rgb(0 0 0 / 0.22), 0 0 1.1rem rgb(245 158 11 / 0.2);
+}
+
+.battle-radar--boss {
+  border-color: rgb(216 180 254 / 0.84);
+  box-shadow: 0 0.7rem 1.4rem rgb(0 0 0 / 0.22), 0 0 1.2rem rgb(192 132 252 / 0.25);
 }
 
 .battle-radar--compact { width: 6rem; }
@@ -119,13 +162,32 @@ function markerStyle(marker: BattleRadarMarker) {
 .battle-radar__map {
   position: relative;
   aspect-ratio: 1;
+  overflow: hidden;
   background-image: linear-gradient(to right, rgb(167 243 208 / 0.09) 1px, transparent 1px),
     linear-gradient(to bottom, rgb(167 243 208 / 0.09) 1px, transparent 1px);
   background-size: 25% 25%;
   background-position: -1px -1px;
 }
 
-.battle-radar__plots { position: absolute; inset: 6px; }
+.battle-radar__sweep {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 50%;
+  height: 1px;
+  background: linear-gradient(90deg, rgb(167 243 208 / 0.02), rgb(167 243 208 / 0.72));
+  box-shadow: 0 0 0.45rem rgb(110 231 183 / 0.42);
+  transform-origin: left center;
+  animation: battle-radar-sweep 3.6s linear infinite;
+  pointer-events: none;
+}
+
+.battle-radar__plots { position: absolute; z-index: 2; inset: 6px; }
+
+@keyframes battle-radar-sweep {
+  to { transform: rotate(360deg); }
+}
 
 .battle-radar__pin {
   position: absolute;
@@ -144,7 +206,7 @@ function markerStyle(marker: BattleRadarMarker) {
 .battle-radar__pin--village { background: #d6b96d; }
 .battle-radar__pin--spring { background: #38bdf8; }
 .battle-radar__pin--elite { --pin-size: 8px; background: #f59e0b; border: 1px solid #fff0b5; }
-.battle-radar__pin--boss { --pin-size: 9px; background: #d8b4fe; border: 1px solid #f3e8ff; }
+.battle-radar__pin--boss { --pin-size: 9px; background: #d8b4fe; border: 1px solid #f3e8ff; animation: battle-radar-boss-pulse 1.5s ease-in-out infinite; }
 .battle-radar__pin--lair { --pin-size: 9px; border-radius: 1px; background: #9f292a; border: 1px solid #fca5a5; }
 .battle-radar__pin--fountain { --pin-size: 10px; background: #0e4050; border: 2px solid #a5f3fc; }
 .battle-radar__pin--player {
@@ -173,4 +235,12 @@ function markerStyle(marker: BattleRadarMarker) {
 
 .battle-radar--compact .battle-radar__heading span,
 .battle-radar--compact .battle-radar__legend { display: none; }
+
+@keyframes battle-radar-boss-pulse {
+  50% { box-shadow: 0 0 0.55rem rgb(216 180 254 / 0.82); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battle-radar, .battle-radar__sweep, .battle-radar__pin--boss { transition: none; animation: none; }
+}
 </style>
