@@ -162,16 +162,18 @@ test('exposes the battlefield event urgency contract before its deadline', async
     async () => {
       await page.keyboard.press('1')
       await page.keyboard.press('Space')
-      return battlefield.getAttribute('data-presentation-checkpoint')
+      const phase = await battlefield.getAttribute('data-battlefield-event-phase')
+      const remainingMs = Number(await battlefield.getAttribute('data-battlefield-event-remaining-ms'))
+      return phase === 'travel' && remainingMs > 0
     },
-    { timeout: 20_000, intervals: [100] },
-  ).toBe('event-04-00')
+    { timeout: 15_000, intervals: [100] },
+  ).toBe(true)
 
   await expect.poll(
-    async () => Number(await battlefield.getAttribute('data-battlefield-event-remaining-ms')),
-    { timeout: 45_000, intervals: [250] },
-  ).toBeLessThanOrEqual(10_000)
-  await expect(battlefield).toHaveAttribute('data-battlefield-event-urgent', 'true')
+    async () => (await battlefield.getAttribute('data-battlefield-event-urgent')) === 'true',
+    { timeout: 45_000, intervals: [100] },
+  ).toBe(true)
+  await expect(battlefield).toHaveAttribute('data-battlefield-event-remaining-ms', /^(?:[1-9]\d{0,3}|10000)$/)
   await expect(page.getByRole('complementary', { name: '战场事件' })).toHaveClass(/battle-hud__event--urgent/)
 })
 
@@ -199,7 +201,7 @@ test('exposes the wolf king breach window while the fixed-seed boss fight is act
 
   await expect.poll(
     async () => Number(await battlefield.getAttribute('data-boss-breach-remaining-ms')),
-    { timeout: 30_000, intervals: [100] },
+    { timeout: 30_000, intervals: [10] },
   ).toBeGreaterThan(0)
   await page.keyboard.up('w')
   await expect(page.getByLabel('妖王生命，破绽开启')).toBeVisible()
