@@ -19,6 +19,8 @@ describe('UpgradeSelectionModal', () => {
     expect(wrapper.attributes('aria-labelledby')).toBe('upgrade-selection-title')
     expect(wrapper.attributes('aria-describedby')).toBe('upgrade-selection-description')
     expect(wrapper.findAll('.upgrade-selection__choice').map((choice) => choice.attributes('aria-keyshortcuts'))).toEqual(['1', '2', '3'])
+    expect(wrapper.findAll('.upgrade-selection__choice').map((choice) => choice.attributes('data-choice-type'))).toEqual(['upgrade', 'acquire', 'acquire'])
+    expect(wrapper.get('.upgrade-selection__choice').attributes('aria-label')).toContain('法器强化')
   })
 
   it('maps number keys to ascensions when the ascension phase is shown alone', async () => {
@@ -42,5 +44,7 @@ describe('UpgradeSelectionModal', () => {
     expect(wrapper.emitted('selectAscension')).toEqual([['ascend-test']])
     expect(wrapper.find('kbd').text()).toBe('按 1')
     expect(wrapper.find('.upgrade-selection__ascension-choice').attributes('aria-keyshortcuts')).toBe('1')
+    expect(wrapper.find('.upgrade-selection__ascension-choice').attributes('aria-label')).toBe('升阶为 流光剑意，由 青锋剑匣 与 缚妖羽衣 合成')
+    expect(wrapper.find('.upgrade-selection__ascension-choice').attributes('data-choice-type')).toBe('ascension')
   })
 })

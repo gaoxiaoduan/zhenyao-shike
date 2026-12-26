@@ -28,6 +28,25 @@ function isFlexibleChoice(item: UpgradeDraftChoice | ZhouTianOption): item is Fl
   return 'type' in item && item.type === 'flex'
 }
 
+function choiceTone(item: UpgradeDraftChoice | ZhouTianOption) {
+  if (isUpgradeChoice(item)) {
+    return item.type
+  }
+  return isFlexibleChoice(item) ? 'flex' : 'zhou'
+}
+
+function choiceAriaLabel(item: UpgradeDraftChoice | ZhouTianOption) {
+  const tone = choiceTone(item)
+  const kindLabel = tone === 'acquire'
+    ? '新法器'
+    : tone === 'upgrade'
+      ? '法器强化'
+      : tone === 'flex'
+        ? '机缘强化'
+        : '周天强化'
+  return kindLabel + '，' + item.name + '，' + item.statsDescription
+}
+
 const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
   const choice = props.choices[slot]
   if (choice) {
@@ -75,6 +94,9 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
           v-for="choice in choices"
           :key="choice.choiceId"
           class="upgrade-selection__choice group relative flex flex-col justify-between rounded-lg border border-amber-100/25 bg-stone-950/45 p-5 text-left transition hover:-translate-y-1 hover:border-amber-200 hover:bg-amber-950/20 hover:shadow-[0_0_24px_rgba(245,158,11,0.15)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-200"
+          :class="'upgrade-selection__choice--' + choiceTone(choice)"
+          :data-choice-type="choiceTone(choice)"
+          :aria-label="choiceAriaLabel(choice)"
           type="button"
           :aria-keyshortcuts="String(choices.indexOf(choice) + 1)"
           @click="emit('select', choice.choiceId)"
@@ -178,6 +200,8 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
             v-for="(ascension, index) in ascensions"
             :key="ascension.choiceId"
             class="upgrade-selection__ascension-choice rounded-md border border-fuchsia-200/30 bg-stone-950/35 p-4 text-left transition hover:-translate-y-0.5 hover:border-fuchsia-200/75 hover:bg-fuchsia-950/30 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fuchsia-200"
+            :aria-label="'升阶为 ' + ascension.name + '，由 ' + ascension.sourceNames.join(' 与 ') + ' 合成'"
+            data-choice-type="ascension"
             type="button"
             :aria-keyshortcuts="choices.length === 0 && index < 3 ? String(index + 1) : undefined"
             @click="emit('selectAscension', ascension.choiceId)"
@@ -250,6 +274,29 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
   box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(245 216 138 / 0.08);
 }
 
+.upgrade-selection__choice--acquire { border-color: rgb(52 211 153 / 0.42); }
+.upgrade-selection__choice--upgrade { border-color: rgb(245 216 138 / 0.42); }
+.upgrade-selection__choice--flex { border-color: rgb(103 232 249 / 0.42); }
+.upgrade-selection__choice--zhou { border-color: rgb(216 180 254 / 0.42); }
+
+.upgrade-selection__choice--acquire:hover,
+.upgrade-selection__choice--acquire:focus-visible {
+  border-color: rgb(110 231 183 / 0.88);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(16 185 129 / 0.14);
+}
+
+.upgrade-selection__choice--flex:hover,
+.upgrade-selection__choice--flex:focus-visible {
+  border-color: rgb(165 243 252 / 0.88);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(34 211 238 / 0.14);
+}
+
+.upgrade-selection__choice--zhou:hover,
+.upgrade-selection__choice--zhou:focus-visible {
+  border-color: rgb(233 213 255 / 0.88);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(192 132 252 / 0.14);
+}
+
 .upgrade-selection__choice :deep(.artifact-icon),
 .upgrade-selection__ascension-choice :deep(.artifact-icon) {
   border-color: rgb(245 216 138 / 0.42);
@@ -315,6 +362,18 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
 
   .upgrade-selection__footer {
     margin-top: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upgrade-selection__choice,
+  .upgrade-selection__ascension-choice {
+    transition: none;
+  }
+
+  .upgrade-selection__choice:hover,
+  .upgrade-selection__ascension-choice:hover {
+    transform: none;
   }
 }
 </style>
