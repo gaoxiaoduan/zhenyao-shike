@@ -78,6 +78,7 @@ import {
   type QingShiRidgeTerrainLayout,
 } from '../domain/qingshiEventsAndTerrain'
 import { advanceMovementVelocity, createInputIntent, type InputIntent, type MovementVelocity } from '../domain/inputIntent'
+import { advanceSpellCastBuffer, queueSpellCast, SPELL_INPUT_BUFFER_MS } from '../domain/spellCastBuffer'
 import type { BaseArtifactId } from '../domain/initialArtifactSelection'
 import type { OnboardingStep } from '../domain/onboardingProgress'
 import { advancePlayerDamageState, PROTECTIVE_SPELL_KNOCKBACK_RADIUS, resolvePlayerDamage, type PlayerDamageKind } from '../domain/playerDamageRules'
@@ -408,6 +409,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private spawnElapsedMs = 0
   private spawnOrdinal = 0
   private spellCooldownMs = 0
+  private spellCastQueueRemainingMs = 0
   private shieldRemainingMs = 0
   private shieldBlockFeedback: PlayerDamageKind | null = null
   private hitProtectionRemainingMs = 0
@@ -562,7 +564,17 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
 
     this.spawnElapsedMs += stepMs
-    this.spellCooldownMs = Math.max(0, this.spellCooldownMs - stepMs)
+    const spellCastBuffer = advanceSpellCastBuffer(
+      this.spellCooldownMs,
+      this.spellCastQueueRemainingMs,
+      stepMs,
+    )
+    this.spellCooldownMs = spellCastBuffer.cooldownMs
+    this.spellCastQueueRemainingMs = spellCastBuffer.queuedMs
+    if (spellCastBuffer.shouldCast) {
+      this.spellCastQueueRemainingMs = 0
+      this.castProtectiveSpell()
+    }
     const shieldWasActive = this.shieldRemainingMs > 0
     const damageState = advancePlayerDamageState({
       health: this.player.health,
@@ -1970,9 +1982,16 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
 
   private castProtectiveSpell() {
     if (this.spellCooldownMs > 0) {
-      this.spellBlockVisualRemainingMs = SPELL_BLOCK_VISUAL_MS
-      this.spellCastOrigin = { x: this.player.x, y: this.player.y }
-      this.emitAudio('spell-blocked')
+      const previousQueue = this.spellCastQueueRemainingMs
+      this.spellCastQueueRemainingMs = queueSpellCast(
+        this.spellCooldownMs,
+        this.spellCastQueueRemainingMs,
+      )
+      if (this.spellCooldownMs > SPELL_INPUT_BUFFER_MS || this.spellCastQueueRemainingMs === previousQueue) {
+        this.spellBlockVisualRemainingMs = SPELL_BLOCK_VISUAL_MS
+        this.spellCastOrigin = { x: this.player.x, y: this.player.y }
+        this.emitAudio('spell-blocked')
+      }
       return
     }
 
