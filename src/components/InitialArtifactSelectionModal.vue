@@ -29,6 +29,7 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
     role="dialog"
     aria-label="选择初始法器"
     aria-modal="true"
+    aria-labelledby="initial-artifact-title"
     aria-describedby="initial-artifact-description"
     tabindex="-1"
     @keydown="handleChoiceHotkey"
@@ -44,6 +45,9 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
           v-for="artifact in candidates"
           :key="artifact.id"
           class="initial-artifact-selection__choice rounded-md border border-amber-100/25 bg-stone-950/35 p-4 text-left transition hover:border-amber-100/70 hover:bg-amber-100/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-100"
+          :class="'initial-artifact-selection__choice--' + artifact.id"
+          :data-artifact-id="artifact.id"
+          :aria-label="artifact.name + '。' + artifact.description"
           type="button"
           :aria-keyshortcuts="String(candidates.indexOf(artifact) + 1)"
           @click="emit('select', artifact.id)"
@@ -140,11 +144,51 @@ const { handleChoiceHotkey } = useChoiceDialogHotkeys((slot, event) => {
   box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(245 216 138 / 0.08);
 }
 
+.initial-artifact-selection__choice--qing-feng-jian-xia {
+  border-color: rgb(216 180 254 / 0.48);
+}
+
+.initial-artifact-selection__choice--lei-zhuan-fu-ce {
+  border-color: rgb(253 230 138 / 0.48);
+}
+
+.initial-artifact-selection__choice--fu-yao-yu-yi {
+  border-color: rgb(125 211 252 / 0.48);
+}
+
+.initial-artifact-selection__choice--qing-feng-jian-xia:hover,
+.initial-artifact-selection__choice--qing-feng-jian-xia:focus-visible {
+  border-color: rgb(233 213 255 / 0.95);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(192 132 252 / 0.16);
+}
+
+.initial-artifact-selection__choice--lei-zhuan-fu-ce:hover,
+.initial-artifact-selection__choice--lei-zhuan-fu-ce:focus-visible {
+  border-color: rgb(254 240 138 / 0.95);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(250 204 21 / 0.16);
+}
+
+.initial-artifact-selection__choice--fu-yao-yu-yi:hover,
+.initial-artifact-selection__choice--fu-yao-yu-yi:focus-visible {
+  border-color: rgb(186 230 253 / 0.95);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.1), 0 0 1.5rem rgb(56 189 248 / 0.16);
+}
+
 .initial-artifact-selection__choice :deep(.artifact-icon) {
   border-color: rgb(245 216 138 / 0.42);
 }
 
 .initial-artifact-selection__footer {
   color: rgb(214 211 209 / 0.62);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .initial-artifact-selection__choice {
+    transition: none;
+  }
+
+  .initial-artifact-selection__choice:hover {
+    transform: none;
+  }
 }
 </style>

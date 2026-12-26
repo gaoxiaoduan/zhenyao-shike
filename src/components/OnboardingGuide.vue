@@ -34,7 +34,12 @@ const guideCopy: Record<OnboardingStep, { title: string; description: string }> 
 </script>
 
 <template>
-  <aside class="onboarding-guide absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 rounded-md border border-emerald-100/25 bg-stone-950/72 px-4 py-3 text-center shadow-xl backdrop-blur-sm">
+  <aside
+    class="onboarding-guide absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-30 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 rounded-md border border-emerald-100/25 bg-stone-950/72 px-4 py-3 text-center shadow-xl backdrop-blur-sm"
+    aria-label="教学提示"
+    aria-live="polite"
+    :data-onboarding-step="props.step"
+  >
     <p class="text-xs font-bold tracking-[0.2em] text-emerald-200">{{ guideCopy[props.step].title }}</p>
     <p class="mt-1 text-xs leading-5 text-stone-200">{{ guideCopy[props.step].description }}</p>
     <button class="mt-2 text-xs text-stone-400 underline underline-offset-2" type="button" @click="emit('skip')">
