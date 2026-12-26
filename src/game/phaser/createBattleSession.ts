@@ -1731,9 +1731,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.playerHitSeverity = damageKind
     this.hitProtectionRemainingMs = result.nextState.hitProtectionRemainingMs
     this.triggerPlayerDamageFeedback(damageKind)
-    this.emitAudio('player-hurt')
-    if (previousHealth > this.player.maxHealth * 0.3 && this.player.health <= this.player.maxHealth * 0.3) {
-      this.emitAudio('player-critical')
+    const crossedCriticalThreshold = previousHealth > this.player.maxHealth * 0.3
+      && this.player.health <= this.player.maxHealth * 0.3
+    // The critical cue already contains the full low-health impact. Replacing
+    // the ordinary cue at the threshold keeps one hit from stacking two
+    // competing player damage sounds in the same frame.
+    this.emitAudio(crossedCriticalThreshold ? 'player-critical' : 'player-hurt')
+    if (crossedCriticalThreshold) {
+      return
     }
   }
 
