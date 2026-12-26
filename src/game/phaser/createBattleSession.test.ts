@@ -227,6 +227,38 @@ describe('Phaser battle runtime adapter', () => {
     expect(shake).toHaveBeenCalledTimes(2)
   })
 
+  it('uses only the critical cue when a hit crosses the low-health threshold', () => {
+    const outputs: BattleRuntimeOutput[] = []
+    const scene = new QingShiRidgeScene(
+      (output) => outputs.push(output),
+      computeBattleViewport({ width: 1280, height: 720, desktop: true }),
+      false,
+      7301,
+      1,
+    )
+    const state = scene as unknown as {
+      player: { health: number; maxHealth: number }
+      hitProtectionRemainingMs: number
+      shieldRemainingMs: number
+      receivePlayerDamage(nextHealth: number, source: 'mist-projectile'): void
+    }
+    state.player.health = 100
+    state.player.maxHealth = 100
+    state.hitProtectionRemainingMs = 0
+    state.shieldRemainingMs = 0
+
+    state.receivePlayerDamage(30, 'mist-projectile')
+
+    expect(outputs).toContainEqual({
+      type: 'effect',
+      effect: { type: 'audio', intent: { type: 'effect', cue: 'player-critical' } },
+    })
+    expect(outputs).not.toContainEqual({
+      type: 'effect',
+      effect: { type: 'audio', intent: { type: 'effect', cue: 'player-hurt' } },
+    })
+  })
+
   it('keeps the same camera coverage when mobile render quality changes', () => {
     const phone = { width: 843, height: 389, desktop: false, devicePixelRatio: 3 }
     const autoViewport = computeBattleViewport({ ...phone, quality: 'auto' })
