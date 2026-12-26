@@ -51,7 +51,14 @@ export function createBattleMusic(context: AudioContext, loadClip: (url: string)
 
   function scheduleBusGain(now: number) {
     const level = targetBusGain * normalizeDuck(now)
+    // A previous duck may have scheduled a release for an earlier music
+    // target. Cancel it before applying the current layer so a stage change
+    // cannot restore the old layer volume after the new track starts.
+    bus.gain.cancelScheduledValues(now)
     bus.gain.setTargetAtTime(level, now, 0.055)
+    if (duckUntil > now) {
+      bus.gain.setTargetAtTime(targetBusGain, duckUntil, DUCK_RELEASE_SECONDS)
+    }
   }
 
   function fadeOut(now: number) {
