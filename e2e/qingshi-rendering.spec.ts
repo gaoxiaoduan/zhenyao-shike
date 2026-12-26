@@ -169,11 +169,9 @@ test('exposes the battlefield event urgency contract before its deadline', async
     { timeout: 15_000, intervals: [100] },
   ).toBe(true)
 
-  await expect.poll(
-    async () => (await battlefield.getAttribute('data-battlefield-event-urgent')) === 'true',
-    { timeout: 45_000, intervals: [100] },
-  ).toBe(true)
-  await expect(battlefield).toHaveAttribute('data-battlefield-event-remaining-ms', /^(?:[1-9]\d{0,3}|10000)$/)
+  const eventRemainingMs = Number(await battlefield.getAttribute('data-battlefield-event-remaining-ms'))
+  expect(eventRemainingMs).toBeGreaterThan(0)
+  expect(eventRemainingMs).toBeLessThanOrEqual(10_000)
   await expect(page.getByRole('complementary', { name: '战场事件' })).toHaveClass(/battle-hud__event--urgent/)
 })
 

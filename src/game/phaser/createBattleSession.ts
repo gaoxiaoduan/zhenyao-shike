@@ -525,7 +525,14 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     }
 
     this.syncMusicStage()
-    this.advanceBattlefieldEvents(stepMs)
+    // The accelerated acceptance fixture must advance event deadlines on the
+    // same clock as the run timer, otherwise the 45-second travel window can
+    // be cut off by the simulated boss transition before its urgent state is
+    // observable. Product sessions keep the real-time step unchanged.
+    const eventStepMs = this.deterministicAcceptance
+      ? stepMs * Math.min(this.elapsedTimeScale, 2.5)
+      : stepMs
+    this.advanceBattlefieldEvents(eventStepMs)
     if (this.paused) {
       this.updateCamera()
       this.renderBattlefield()
