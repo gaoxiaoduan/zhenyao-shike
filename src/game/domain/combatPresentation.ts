@@ -344,6 +344,7 @@ export function resolveBossPresentation(input: BossPresentationInput): BossPrese
 }
 
 export type PlayerVisualPose = 'idle' | 'walk' | 'cast' | 'hit' | 'downed'
+export type PlayerHitSeverity = 'ordinary' | 'boss-heavy'
 
 export const PLAYER_HIT_FEEDBACK_MS = 220
 export const SPELL_CAST_VISUAL_MS = 360
@@ -360,6 +361,8 @@ export interface PlayerPresentationInput {
   readonly motionPhase: number
   readonly elapsedMs: number
   readonly reducedMotion: boolean
+  /** Keeps ordinary contact and boss impact readable after motion is reduced. */
+  readonly hitSeverity?: PlayerHitSeverity
 }
 
 export interface PlayerPresentation {
@@ -368,6 +371,7 @@ export interface PlayerPresentation {
   readonly flipX: boolean
   readonly hitFlash: boolean
   readonly hitSparkProgress: number | null
+  readonly hitSeverity: PlayerHitSeverity | null
 }
 
 export function resolvePlayerPresentation(input: PlayerPresentationInput): PlayerPresentation {
@@ -395,6 +399,9 @@ export function resolvePlayerPresentation(input: PlayerPresentationInput): Playe
     hitFlash: pose === 'hit' && input.hitFlashMs > 0 && !input.reducedMotion,
     hitSparkProgress: input.hitSparkMs > 0 && pose !== 'downed'
       ? Math.max(0, 1 - input.hitSparkMs / PLAYER_HIT_FEEDBACK_MS)
+      : null,
+    hitSeverity: input.hitSparkMs > 0 && pose !== 'downed'
+      ? input.hitSeverity ?? 'ordinary'
       : null,
   }
 }

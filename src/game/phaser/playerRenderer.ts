@@ -87,7 +87,7 @@ export function createPlayerRenderer(scene: Scene, graphics: GameObjects.Graphic
 
   return (player: PositionedPlayerPresentation, spell: SpellPresentation, reducedMotion: boolean) => {
     const { x, y, health, maxHealth, presentation } = player
-    const { pose, animationStep, flipX, hitFlash, hitSparkProgress } = presentation
+    const { pose, animationStep, flipX, hitFlash, hitSparkProgress, hitSeverity } = presentation
     const floorY = y + 23
     const shadowWidth = pose === 'downed' && animationStep === 1 ? 64 : 36
     graphics.fillStyle(0x03100d, 0.38).fillEllipse(x, floorY + 1, shadowWidth + 11, 17)
@@ -96,19 +96,30 @@ export function createPlayerRenderer(scene: Scene, graphics: GameObjects.Graphic
     body.setFrame(PLAYER_FRAMES[pose][animationStep])
       .setPosition(x, y)
       .setFlipX(flipX)
-    if (hitFlash) body.setTint(0xffdbaa)
+    if (hitFlash) body.setTint(hitSeverity === 'boss-heavy' ? 0xff9a9a : 0xffdbaa)
     else body.clearTint()
 
     presentWard(spell, x, floorY, reducedMotion)
 
     if (hitSparkProgress !== null) {
-      const radius = reducedMotion ? 31 : 26 + hitSparkProgress * 13
-      graphics.lineStyle(2, 0xffce91, 0.9 * (1 - hitSparkProgress))
-      for (let index = 0; index < 5; index += 1) {
-        const angle = index * (Math.PI * 2 / 5) + 0.3
+      const bossImpact = hitSeverity === 'boss-heavy'
+      const radius = reducedMotion
+        ? bossImpact ? 36 : 31
+        : (bossImpact ? 30 : 26) + hitSparkProgress * (bossImpact ? 18 : 13)
+      const sparkColor = bossImpact ? 0xff8f9f : 0xffce91
+      const sparkCount = bossImpact ? 7 : 5
+      graphics.lineStyle(bossImpact ? 3 : 2, sparkColor, 0.9 * (1 - hitSparkProgress))
+      for (let index = 0; index < sparkCount; index += 1) {
+        const angle = index * (Math.PI * 2 / sparkCount) + (bossImpact ? 0.1 : 0.3)
         const dx = Math.cos(angle)
         const dy = Math.sin(angle)
-        graphics.lineBetween(x + dx * radius, y + dy * radius, x + dx * (radius + 9), y + dy * (radius + 9))
+        const reach = bossImpact ? 13 : 9
+        graphics.lineBetween(x + dx * radius, y + dy * radius, x + dx * (radius + reach), y + dy * (radius + reach))
+      }
+      if (bossImpact) {
+        const ringRadius = radius * 0.72
+        graphics.lineStyle(2, 0xffd4de, 0.72 * (1 - hitSparkProgress))
+        graphics.strokeCircle(x, y, ringRadius)
       }
     }
 

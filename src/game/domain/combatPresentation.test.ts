@@ -516,6 +516,53 @@ describe('semantic combat presentation', () => {
     expect(blockedCooldown.progress).toBeCloseTo(0.5)
   })
 
+  it('keeps ordinary and boss-heavy player impacts visually distinct', () => {
+    const ordinary = resolvePlayerPresentation({
+      facingX: 1,
+      isMoving: false,
+      hitFlashMs: 80,
+      hitSparkMs: 220,
+      hitSeverity: 'ordinary',
+      castPoseMs: 0,
+      downedElapsedMs: null,
+      motionPhase: 0,
+      elapsedMs: 0,
+      reducedMotion: false,
+    })
+    const bossHeavy = resolvePlayerPresentation({
+      facingX: 1,
+      isMoving: false,
+      hitFlashMs: 80,
+      hitSparkMs: 220,
+      hitSeverity: 'boss-heavy',
+      castPoseMs: 0,
+      downedElapsedMs: null,
+      motionPhase: 0,
+      elapsedMs: 0,
+      reducedMotion: false,
+    })
+
+    expect(ordinary.hitSeverity).toBe('ordinary')
+    expect(bossHeavy.hitSeverity).toBe('boss-heavy')
+    expect(ordinary.hitSparkProgress).toBe(bossHeavy.hitSparkProgress)
+
+    const reducedBossHeavy = resolvePlayerPresentation({
+      facingX: 1,
+      isMoving: false,
+      hitFlashMs: 80,
+      hitSparkMs: 220,
+      hitSeverity: 'boss-heavy',
+      castPoseMs: 0,
+      downedElapsedMs: null,
+      motionPhase: 0,
+      elapsedMs: 0,
+      reducedMotion: true,
+    })
+    expect(reducedBossHeavy.hitFlash).toBe(false)
+    expect(reducedBossHeavy.hitSeverity).toBe('boss-heavy')
+    expect(reducedBossHeavy.hitSparkProgress).not.toBeNull()
+  })
+
   it('gives a hit feedback a sharp impact phase and a readable release', () => {
     const impact = resolveCombatFeedbackPresentation({
       kind: 'hit',

@@ -57,6 +57,7 @@ import {
   type CombatPresentationFrame,
   type ArtifactFieldPresentation,
   type CombatFeedbackPresentation,
+  type PlayerHitSeverity,
   type PositionedArtifactProjectilePresentation,
   type PositionedEnemyPresentation,
 } from '../domain/combatPresentation'
@@ -412,6 +413,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
   private hitProtectionRemainingMs = 0
   private playerHitFlashMs = 0
   private playerHitSparkMs = 0
+  private playerHitSeverity: PlayerHitSeverity = 'ordinary'
   private playerDowned = false
   private endingPresentationElapsedMs = 0
   private playerMotionPhase = 0
@@ -1716,6 +1718,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
     this.player.health = resolvedHealth
     this.playerHitFlashMs = PLAYER_HIT_FLASH_MS
     this.playerHitSparkMs = PLAYER_HIT_FEEDBACK_MS
+    this.playerHitSeverity = damageKind
     this.hitProtectionRemainingMs = result.nextState.hitProtectionRemainingMs
     this.triggerPlayerDamageFeedback(damageKind)
     this.emitAudio('player-hurt')
@@ -2314,6 +2317,7 @@ export class QingShiRidgeScene extends Phaser.Scene implements CombatPresentatio
         isMoving: this.wasPlayerMoving,
         hitFlashMs: this.playerHitFlashMs,
         hitSparkMs: this.playerHitSparkMs,
+        hitSeverity: this.playerHitSeverity,
         castPoseMs: this.spellCastVisualRemainingMs,
         downedElapsedMs: this.playerDowned ? this.endingPresentationElapsedMs : null,
         motionPhase: this.playerMotionPhase,
