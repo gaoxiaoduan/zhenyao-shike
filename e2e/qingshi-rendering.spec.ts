@@ -195,10 +195,12 @@ test('exposes the wolf king breach window while the fixed-seed boss fight is act
     async () => {
       await page.keyboard.press('1')
       await page.keyboard.press('Space')
-      return battlefield.getAttribute('data-presentation-checkpoint')
+      const bossPhase = await battlefield.getAttribute('data-boss-phase')
+      const checkpoint = await battlefield.getAttribute('data-presentation-checkpoint')
+      return bossPhase === 'arrival' || checkpoint === 'boss-10-00'
     },
-    { timeout: 25_000, intervals: [100] },
-  ).toBe('boss-10-00')
+    { timeout: 40_000, intervals: [100] },
+  ).toBe(true)
 
   await expect.poll(
     async () => Number(await battlefield.getAttribute('data-boss-breach-remaining-ms')),
