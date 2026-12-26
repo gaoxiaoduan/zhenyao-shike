@@ -42,6 +42,8 @@ describe('ResultScreen', () => {
     const wrapper = mount(ResultScreen, { props: { summary, newRecord: true, runHistory: createEmptyRunHistory() } })
 
     expect(wrapper.text()).toContain('妖王伏诛')
+    expect(wrapper.attributes('data-result')).toBe('victory')
+    expect(wrapper.get('.result-card__outcome').text()).toBe('战斗胜利')
     expect(wrapper.text()).toContain('213')
     expect(wrapper.text()).toContain('精英斩妖')
     expect(wrapper.text()).toContain('10:02')
@@ -65,6 +67,19 @@ describe('ResultScreen', () => {
     })
 
     expect(wrapper.text()).toContain('本局记录仅保留在当前会话')
+  })
+
+  it('labels an unfinished run as a defeat for assistive technology', () => {
+    const wrapper = mount(ResultScreen, {
+      props: {
+        summary: { ...summary, result: 'defeat', bossElapsedMs: null, completedEvents: [], finalDamageSource: 'ordinary-enemy' },
+        newRecord: false,
+      },
+    })
+
+    expect(wrapper.attributes('data-result')).toBe('defeat')
+    expect(wrapper.get('.result-card__outcome').text()).toBe('历练结束')
+    expect(wrapper.get('.result-screen').classes()).toContain('result-screen--defeat')
   })
 
   it('shows the next replay target and completion feedback after a normal run', () => {

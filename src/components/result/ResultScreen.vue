@@ -40,6 +40,7 @@ function formatTime(elapsedMs: number) {
 }
 
 const bossPhaseLabel = computed(() => props.summary.bossReachedEnraged ? '狂月已至' : '狂月未至')
+const resultOutcomeLabel = computed(() => props.summary.result === 'victory' ? '战斗胜利' : '历练结束')
 
 onMounted(() => {
   resultScreen.value?.focus()
@@ -51,6 +52,7 @@ onMounted(() => {
     ref="resultScreen"
     class="result-screen"
     :class="`result-screen--${props.summary.result}`"
+    :data-result="props.summary.result"
     :style="{ backgroundImage: `url(${caveBackgroundUrl})` }"
     tabindex="-1"
     aria-labelledby="result-title"
@@ -60,7 +62,10 @@ onMounted(() => {
     <article class="result-card">
       <header class="result-card__header">
         <div>
-          <p>{{ props.practiceMode ? '啸月狼王 · 演练结算' : '青石岭 · 历练结算' }}</p>
+          <div class="result-card__eyebrow">
+            <p>{{ props.practiceMode ? '啸月狼王 · 演练结算' : '青石岭 · 历练结算' }}</p>
+            <span class="result-card__outcome" role="status">{{ resultOutcomeLabel }}</span>
+          </div>
           <h1 id="result-title">{{ props.summary.result === 'victory' ? '妖王伏诛' : '此行未竟' }}</h1>
           <strong v-if="props.newRecord" class="result-record">新纪录</strong>
           <span id="result-summary">
@@ -204,6 +209,13 @@ onMounted(() => {
   gap: 1rem;
 }
 
+.result-card__eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
 .result-card__header p,
 .result-hint small {
   margin: 0;
@@ -211,6 +223,32 @@ onMounted(() => {
   font-size: 0.67rem;
   font-weight: 800;
   letter-spacing: 0.28em;
+}
+
+.result-card__outcome {
+  border: 1px solid rgb(167 243 208 / 0.34);
+  border-radius: 999px;
+  background: rgb(167 243 208 / 0.08);
+  padding: 0.2rem 0.55rem;
+  color: #a7f3d0;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.result-screen--defeat .result-card__outcome {
+  border-color: rgb(248 113 113 / 0.42);
+  background: rgb(248 113 113 / 0.08);
+  color: #fca5a5;
+}
+
+.result-screen--victory .result-card {
+  border-color: rgb(253 230 138 / 0.52);
+  box-shadow: 0 2rem 7rem rgb(0 0 0 / 0.72), 0 0 2.4rem rgb(253 230 138 / 0.1), inset 0 1px rgb(255 255 255 / 0.08);
+}
+
+.result-screen--defeat .result-card {
+  border-color: rgb(248 113 113 / 0.38);
 }
 
 .result-card h1 {
