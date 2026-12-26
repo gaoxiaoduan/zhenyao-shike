@@ -8,7 +8,7 @@
 
 已验证的质量门槛如下。
 
-- Vitest 全量通过，当前为 45 个测试文件、273 个测试。临界受击音效定向测试与 Phaser 战斗测试 25 个通过。
+- Vitest 全量通过，当前为 45 个测试文件、274 个测试。临界受击音效定向测试与 Phaser 战斗测试 26 个通过。
 - vue-tsc -b --pretty false 通过。
 - Cloudflare 生产构建通过。为绕过 Phaser WebGL 调试依赖在浏览器中的 CommonJS require，当前使用预构建 ESM 入口，最大 Phaser chunk 约 1.37 MB，gzip 约 358 KB。
 - Playwright 已注册 53 个跨浏览器验收用例。Chromium、Firefox、WebKit 的固定种子渲染验收均为 5/5 通过，Chromium 桌面端与移动端主流程验收为 14/14 通过，覆盖固定种子黑块检查、五个演示检查点截图、紧凑 HUD、战场事件紧迫状态和妖王破绽窗口。
