@@ -186,6 +186,19 @@ function handleSessionSnapshot(snapshot: GameSessionSnapshot) {
   const wasOnboardingCompleted = sessionSnapshot.value.onboardingCompleted
   sessionSnapshot.value = snapshot
   viewport.value = snapshot.viewport
+  if (e2eTimeScale > 1) {
+    const mount = battleMount.value
+    if (mount) {
+      const event = snapshot.hud?.battlefieldEvent
+      const boss = snapshot.hud?.boss
+      const eventRemainingMs = event?.remainingMs ?? 0
+      mount.setAttribute('data-battlefield-event-phase', event?.phase ?? '')
+      mount.setAttribute('data-battlefield-event-remaining-ms', String(eventRemainingMs))
+      mount.setAttribute('data-battlefield-event-urgent', String(eventRemainingMs > 0 && eventRemainingMs <= 10_000))
+      mount.setAttribute('data-boss-phase', boss?.phase ?? '')
+      mount.setAttribute('data-boss-breach-remaining-ms', String(boss?.breachRemainingMs ?? 0))
+    }
+  }
   if (shouldResetInputForPause(snapshot.pause.presentation)
     && snapshot.pause.presentation !== previousPausePresentation) {
     resetPlayerInput()

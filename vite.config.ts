@@ -25,6 +25,9 @@ export default defineConfig(async () => {
         phaser: fileURLToPath(new URL('./node_modules/phaser/dist/phaser.esm.js', import.meta.url)),
       },
     },
+    optimizeDeps: {
+      exclude: ['phaser'],
+    },
     define: {
       global: 'globalThis',
       'typeof CANVAS_RENDERER': 'true',

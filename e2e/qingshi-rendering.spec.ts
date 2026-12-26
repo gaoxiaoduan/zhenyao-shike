@@ -145,3 +145,62 @@ test('keeps the compact HUD and semantic presentation contract stable at an acce
   await expect(battlefield).toHaveAttribute('data-performance-budget-within', 'true')
   await expect(battlefield).toHaveAttribute('data-performance-bursts', /^\d+$/)
 })
+
+test('exposes the battlefield event urgency contract before its deadline', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?e2e-time=30')
+  await page.getByRole('button', { name: '开始青石岭历练' }).click()
+  await page.getByRole('dialog', { name: '选择初始法器' }).getByRole('button').first().click()
+  const skipOnboarding = page.getByRole('button', { name: '跳过教学' })
+  if (await skipOnboarding.isVisible().catch(() => false)) {
+    await skipOnboarding.click()
+  }
+
+  const battlefield = page.getByTestId('battlefield-canvas')
+  await expect.poll(
+    async () => {
+      await page.keyboard.press('1')
+      await page.keyboard.press('Space')
+      return battlefield.getAttribute('data-presentation-checkpoint')
+    },
+    { timeout: 20_000, intervals: [100] },
+  ).toBe('event-04-00')
+
+  await expect.poll(
+    async () => Number(await battlefield.getAttribute('data-battlefield-event-remaining-ms')),
+    { timeout: 45_000, intervals: [250] },
+  ).toBeLessThanOrEqual(10_000)
+  await expect(battlefield).toHaveAttribute('data-battlefield-event-urgent', 'true')
+  await expect(page.getByRole('complementary', { name: '战场事件' })).toHaveClass(/battle-hud__event--urgent/)
+})
+
+test('exposes the wolf king breach window while the fixed-seed boss fight is active', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/?e2e-time=30')
+  await page.getByRole('button', { name: '开始青石岭历练' }).click()
+  await page.getByRole('dialog', { name: '选择初始法器' }).getByRole('button').first().click()
+  const skipOnboarding = page.getByRole('button', { name: '跳过教学' })
+  if (await skipOnboarding.isVisible().catch(() => false)) {
+    await skipOnboarding.click()
+  }
+
+  const battlefield = page.getByTestId('battlefield-canvas')
+  await page.keyboard.down('w')
+  await expect.poll(
+    async () => {
+      await page.keyboard.press('1')
+      await page.keyboard.press('Space')
+      return battlefield.getAttribute('data-presentation-checkpoint')
+    },
+    { timeout: 25_000, intervals: [100] },
+  ).toBe('boss-10-00')
+
+  await expect.poll(
+    async () => Number(await battlefield.getAttribute('data-boss-breach-remaining-ms')),
+    { timeout: 30_000, intervals: [100] },
+  ).toBeGreaterThan(0)
+  await page.keyboard.up('w')
+  await expect(page.getByLabel('妖王生命，破绽开启')).toBeVisible()
+})
